@@ -45,3 +45,20 @@
 .claude/commands/resume-session.md
 .claude/commands/rsc-ship.md
 .claude/commands/save-session.md
+
+# rsc-brain:start
+# The wiki of this project lives in RSC Brain: https://brain.116-203-182-252.sslip.io (dentalia).
+# To get its documents: npx @ericrisco/rsc@latest brain connect
+/02-DOCS/wiki/**/*.md
+!/02-DOCS/wiki/**/.*.md
+!/02-DOCS/wiki/**/.*/**/*.md
+!/02-DOCS/wiki/**/[Aa][Gg][Ee][Nn][Tt][Ss].md
+!/02-DOCS/wiki/**/[Aa][Gg][Ee][Nn][Tt][Ss].*.md
+!/02-DOCS/wiki/**/[Cc][Ll][Aa][Uu][Dd][Ee].md
+!/02-DOCS/wiki/**/[Cc][Ll][Aa][Uu][Dd][Ee].*.md
+!/02-DOCS/wiki/**/[Gg][Ee][Mm][Ii][Nn][Ii].md
+!/02-DOCS/wiki/**/[Gg][Ee][Mm][Ii][Nn][Ii].*.md
+!/02-DOCS/wiki/**/[Ss][Kk][Ii][Ll][Ll].md
+!/02-DOCS/wiki/**/[Ss][Kk][Ii][Ll][Ll].*.md
+!/02-DOCS/wiki/harness/installation-plan.md
+# rsc-brain:end
