@@ -14,10 +14,13 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: import.meta.dirname,
+  devIndicators: false,
+  // AGENTS.md is written by hand and points at the docs of the installed version.
+  agentRules: false,
   poweredByHeader: false,
   reactStrictMode: true,
   serverExternalPackages: ["@node-rs/argon2", "pg", "nodemailer"],
-  experimental: { authInterrupts: true },
+  experimental: { authInterrupts: true, agentUpgrade: false },
   headers: async () => [{ source: "/:path*", headers: securityHeaders }],
 };
 

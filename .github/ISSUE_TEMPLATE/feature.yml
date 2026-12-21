@@ -1,0 +1,25 @@
+name: Something is missing
+description: A task the clinic does that Dentalia CRM does not help with
+labels: [enhancement]
+body:
+  - type: textarea
+    id: who
+    attributes:
+      label: Who needs it and when
+      placeholder: The receptionist, every Monday, when…
+    validations: { required: true }
+  - type: textarea
+    id: today
+    attributes:
+      label: How they do it today
+    validations: { required: true }
+  - type: textarea
+    id: done
+    attributes:
+      label: How we will know it works
+      description: What the person can do that they could not do before.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea for a solution, if you have one

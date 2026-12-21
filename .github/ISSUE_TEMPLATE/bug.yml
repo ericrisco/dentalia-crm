@@ -1,0 +1,38 @@
+name: Something does not work
+description: A screen, a figure or an API answer is wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use the demo clinic to reproduce it and **never paste real patient data**. For a security problem, follow [SECURITY.md](https://github.com/ericrisco/dentalia-crm/blob/main/SECURITY.md) instead.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: |
+        1. Log in as rocio@brisamar.example
+        2. Open …
+        3. …
+    validations: { required: true }
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happens
+      description: Add a screenshot if it helps.
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: 0.1.0
+  - type: input
+    id: device
+    attributes:
+      label: Browser and device
+      placeholder: Safari on an iPhone 15
