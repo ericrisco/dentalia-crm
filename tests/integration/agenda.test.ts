@@ -1,0 +1,241 @@
+import { eq } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { type Database, t } from "@/server/db";
+import {
+  type AppointmentInput,
+  bookAppointment,
+  findSlots,
+  listAppointments,
+  rescheduleAppointment,
+  setAppointmentStatus,
+} from "@/server/modules/agenda";
+import { createPatient, findPatient } from "@/server/modules/patients";
+import { listLapsed, listRecall, saveRecall } from "@/server/modules/recall";
+import { completeTask, createTask, listTasks, postponeTask } from "@/server/modules/tasks";
+import { addNote, patientNotes, timeline } from "@/server/modules/timeline";
+import { at, makeCadence, makeCatalogue, makeTeam, testDatabase } from "../support/db";
+import { refuses } from "../support/expect";
+
+let db: Database;
+let team: Awaited<ReturnType<typeof makeTeam>>;
+let catalogue: Awaited<ReturnType<typeof makeCatalogue>>;
+let patientId: string;
+
+beforeAll(async () => {
+  db = await testDatabase();
+  team = await makeTeam(db);
+  catalogue = await makeCatalogue(db, team.clinic);
+  await makeCadence(db, team.clinic, "no_show", [0]);
+  patientId = (await createPatient(team.receptionist, { firstName: "Agenda", lastName: "Patient" })).id;
+});
+
+const book = (over: Partial<AppointmentInput> = {}, ctx = team.receptionist) =>
+  bookAppointment(ctx, {
+    patientId,
+    chairId: team.chair.id,
+    professionalId: team.dentist.actor.userId!,
+    type: "treatment",
+    day: "2026-01-20",
+    time: "10:00",
+    durationMinutes: 60,
+    ...over,
+  });
+
+describe("booking", () => {
+  it("stores the clinic's wall-clock time as the right instant", async () => {
+    const { appointment } = await book({ day: "2026-07-20" });
+    expect(appointment.startsAt.toISOString()).toBe("2026-07-20T08:00:00.000Z");
+    const [row] = await listAppointments(team.receptionist, { from: "2026-07-20", to: "2026-07-20" });
+    expect(row!.appointment.id).toBe(appointment.id);
+  });
+
+  it("refuses to double-book a chair or a professional", async () => {
+    await book({ day: "2026-01-21" });
+    await refuses(
+      book({ day: "2026-01-21", time: "10:30", professionalId: team.external.actor.userId! }),
+      "chair_taken",
+    );
+    await refuses(book({ day: "2026-01-21", time: "10:30", chairId: team.chair2.id }), "professional_taken");
+    await expect(book({ day: "2026-01-21", time: "11:00" })).resolves.toBeTruthy();
+  });
+
+  it("lets only one of two simultaneous bookings win", async () => {
+    const results = await Promise.allSettled([book({ day: "2026-01-22" }), book({ day: "2026-01-22" })]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  });
+
+  it("frees the slot when a visit is cancelled", async () => {
+    const { appointment } = await book({ day: "2026-01-23" });
+    await setAppointmentStatus(team.receptionist, appointment.id, "cancelled");
+    await expect(book({ day: "2026-01-23" })).resolves.toBeTruthy();
+    await refuses(setAppointmentStatus(team.receptionist, appointment.id, "confirmed"), "status_not_allowed");
+  });
+
+  it("checks hours, dates and who may treat", async () => {
+    await refuses(book({ time: "08:30" }), "outside_hours");
+    await refuses(book({ time: "19:30" }), "outside_hours");
+    await refuses(book({ day: "2026-01-13" }), "in_the_past");
+    await refuses(book({ professionalId: team.receptionist.actor.userId! }), "professional_cannot_treat");
+    const hygienist = team.hygienist.actor.userId!;
+    await refuses(
+      book({ professionalId: hygienist, procedureId: catalogue.implant.id }),
+      "hygienist_not_allowed",
+    );
+    await refuses(book({ professionalId: hygienist, type: "first_visit_free" }), "hygienist_not_allowed");
+    await expect(
+      book({ professionalId: hygienist, procedureId: catalogue.cleaning.id, day: "2026-01-26" }),
+    ).resolves.toBeTruthy();
+    await refuses(book({}, team.external), "forbidden");
+  });
+
+  it("warns when a first visit is more than four days away", async () => {
+    expect((await book({ type: "first_visit_free", day: "2026-01-18", time: "12:00" })).lateFirstVisit).toBe(
+      false,
+    );
+    expect((await book({ type: "first_visit_free", day: "2026-01-19", time: "12:00" })).lateFirstVisit).toBe(
+      true,
+    );
+  });
+
+  it("moves a visit and offers only free slots", async () => {
+    const { appointment } = await book({ day: "2026-01-27", time: "09:00" });
+    const slots = await findSlots(team.receptionist, {
+      chairId: team.chair.id,
+      professionalId: team.dentist.actor.userId!,
+      from: "2026-01-27",
+      minutes: 60,
+    });
+    expect(slots[0]).toEqual({ day: "2026-01-27", time: "10:00" });
+    await rescheduleAppointment(team.receptionist, appointment.id, {
+      chairId: team.chair2.id,
+      professionalId: team.dentist.actor.userId!,
+      day: "2026-01-28",
+      time: "16:00",
+      durationMinutes: 45,
+    });
+    const [row] = await listAppointments(team.receptionist, { from: "2026-01-28", to: "2026-01-28" });
+    expect(row).toMatchObject({ chair: { id: team.chair2.id }, appointment: { status: "booked" } });
+  });
+});
+
+describe("a no-show", () => {
+  it("counts on the patient, creates a task, and can be corrected", async () => {
+    const own = (await createPatient(team.receptionist, { firstName: "No", lastName: "Show" })).id;
+    const { appointment } = await book({ patientId: own, day: "2026-01-14", time: "13:00" });
+    await setAppointmentStatus(team.receptionist, appointment.id, "no_show");
+    expect((await findPatient(team.receptionist, own)).noShowCount).toBe(1);
+    const tasks = () => db.select().from(t.tasks).where(eq(t.tasks.appointmentId, appointment.id));
+    expect(await tasks()).toMatchObject([{ status: "open", dueOn: "2026-01-14" }]);
+    await setAppointmentStatus(team.receptionist, appointment.id, "attended");
+    expect((await findPatient(team.receptionist, own)).noShowCount).toBe(0);
+    expect(await tasks()).toMatchObject([{ status: "cancelled" }]);
+  });
+  it("cannot be recorded for a day that has not come", async () => {
+    const { appointment } = await book({ day: "2026-01-29" });
+    await refuses(setAppointmentStatus(team.receptionist, appointment.id, "no_show"), "not_started_yet");
+  });
+});
+
+describe("recall", () => {
+  it("lists by month, moves forward after the visit and leaves archived patients out", async () => {
+    const own = (await createPatient(team.receptionist, { firstName: "Recall", lastName: "Due" })).id;
+    await saveRecall(team.hygienist, own, { type: "hygiene", intervalMonths: 6, dueOn: "2026-01-10" });
+    const list = async (view: "overdue" | "month", month?: string) =>
+      (await listRecall(team.hygienist, { view, month })).map((row) => row.patient.id);
+    expect(await list("overdue")).toEqual([own]);
+    expect(await list("month")).toEqual([own]);
+    const { appointment } = await book({
+      patientId: own,
+      type: "recall",
+      professionalId: team.hygienist.actor.userId!,
+      day: "2026-01-14",
+      time: "15:00",
+    });
+    expect((await listRecall(team.hygienist, { view: "overdue" }))[0]!.nextVisitAt).toEqual(
+      appointment.startsAt,
+    );
+    await setAppointmentStatus(team.receptionist, appointment.id, "attended");
+    expect(await list("overdue")).toEqual([]);
+    expect(await list("month", "2026-07")).toEqual([own]);
+  });
+
+  it("finds patients with no visit in a year", async () => {
+    const own = (await createPatient(team.receptionist, { firstName: "Long", lastName: "Gone" })).id;
+    await db.insert(t.appointments).values({
+      clinicId: team.clinic.id,
+      patientId: own,
+      chairId: team.chair.id,
+      professionalId: team.dentist.actor.userId!,
+      type: "treatment",
+      status: "attended",
+      startsAt: new Date("2024-12-01T09:00:00Z"),
+      endsAt: new Date("2024-12-01T10:00:00Z"),
+    });
+    expect((await listLapsed(team.receptionist)).map((row) => row.patient.id)).toEqual([own]);
+    await refuses(listLapsed(team.dpo), "forbidden");
+  });
+});
+
+describe("tasks", () => {
+  it("belong to a person or to a role's queue", async () => {
+    await createTask(team.receptionist, { title: "Mine", dueOn: "2026-01-14" });
+    const queued = await createTask(team.receptionist, {
+      title: "For coordinators",
+      dueOn: "2026-01-13",
+      assignee: "role:coordinator",
+    });
+    const mine = await listTasks(team.coordinator, { owner: "mine", due: "overdue", page: 1 });
+    expect(mine.rows.map((row) => row.task.title)).toEqual(["For coordinators"]);
+    await postponeTask(team.coordinator, queued.id, "2026-01-16");
+    expect((await listTasks(team.coordinator, { owner: "mine", due: "week", page: 1 })).total).toBe(1);
+    await completeTask(team.coordinator, queued.id, "Reached, wants a call on Monday");
+    await refuses(completeTask(team.coordinator, queued.id, ""), "status_not_allowed");
+    expect(
+      (await listTasks(team.coordinator, { owner: "mine", due: "done", page: 1 })).rows[0]!.task.outcome,
+    ).toContain("Monday");
+  });
+});
+
+describe("notes and timeline", () => {
+  it("leaves clinical notes out completely for roles that may not read them", async () => {
+    const own = (await createPatient(team.receptionist, { firstName: "Note", lastName: "Owner" })).id;
+    await addNote(team.receptionist, { patientId: own }, { kind: "commercial", body: "Prefers mornings" });
+    await addNote(team.dentist, { patientId: own }, { kind: "clinical", body: "Periapical lesion on 36" });
+    const seen = await timeline(team.receptionist, { patientId: own });
+    expect(JSON.stringify(seen)).toContain("Prefers mornings");
+    expect(JSON.stringify(seen)).not.toContain("clinical");
+    expect(JSON.stringify(seen)).not.toContain("Periapical");
+    await refuses(patientNotes(team.receptionist, own, "clinical"), "forbidden");
+    await refuses(patientNotes(team.owner, own, "clinical"), "forbidden");
+  });
+
+  it("logs every read of a clinical note, never its text", async () => {
+    const own = (await createPatient(team.receptionist, { firstName: "Logged", lastName: "Read" })).id;
+    await addNote(team.dentist, { patientId: own }, { kind: "clinical", body: "Secret finding" });
+    await patientNotes(team.dentist, own, "clinical");
+    await timeline(team.dentist, { patientId: own });
+    const rows = await db.select().from(t.auditLog).where(eq(t.auditLog.patientId, own));
+    expect(rows.filter((row) => row.action === "clinical_notes.read")).toHaveLength(2);
+    expect(JSON.stringify(rows)).not.toContain("Secret finding");
+  });
+
+  it("orders by when things happened and pages without gaps", async () => {
+    const own = (await createPatient(team.receptionist, { firstName: "Many", lastName: "Events" })).id;
+    for (let i = 0; i < 25; i++)
+      await addNote(
+        at(team.receptionist, new Date(Date.UTC(2026, 0, 15, 10, i)).toISOString()),
+        { patientId: own },
+        { kind: "commercial", body: `n${i}` },
+      );
+    const first = await timeline(team.receptionist, { patientId: own });
+    const second = await timeline(team.receptionist, { patientId: own }, 2);
+    expect([first.items.length, first.hasMore, second.items.length, second.hasMore]).toEqual([
+      20,
+      true,
+      6,
+      false,
+    ]);
+    expect(first.items[0]!.body).toBe("n24");
+    expect(new Set([...first.items, ...second.items].map((item) => item.id)).size).toBe(26);
+  });
+});

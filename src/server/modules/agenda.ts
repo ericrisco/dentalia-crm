@@ -1,0 +1,445 @@
+import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { z } from "zod";
+import {
+  APPOINTMENT_STATUSES,
+  APPOINTMENT_TYPES,
+  type AppointmentStatus,
+  FIRST_VISIT_TYPES,
+} from "@/lib/domain";
+import {
+  addDays,
+  addMonths,
+  dayOf,
+  dayRange,
+  daysBetween,
+  minutesOf,
+  rangeOf,
+  today,
+  wallClockToInstant,
+} from "@/lib/time";
+import { authorize, type Ctx, write, type WriteCtx } from "@/server/context";
+import { t } from "@/server/db";
+import { AppError, pgError } from "@/server/errors";
+import { canOwnPlans, canTreat } from "@/server/permissions";
+import * as v from "@/server/validation";
+import { rolesOf } from "../auth/sessions";
+import { startCadence } from "./cadences";
+import { findProcedure } from "./catalogue";
+import { findLead, setLeadStage } from "./leads";
+import { findPatient } from "./patients";
+import { findPlan, startTreatment } from "./plans";
+import { ownAppointment } from "./scope";
+
+type Appointment = typeof t.appointments.$inferSelect;
+export const LIVE_STATUSES: AppointmentStatus[] = ["booked", "confirmed", "attended"];
+
+const professional = { id: t.users.id, name: t.users.name };
+
+function appointmentQuery(ctx: Ctx) {
+  return ctx.db
+    .select({
+      appointment: t.appointments,
+      professional,
+      chair: { id: t.chairs.id, name: t.chairs.name },
+      patient: {
+        id: t.patients.id,
+        firstName: t.patients.firstName,
+        lastName: t.patients.lastName,
+        phone: t.patients.phone,
+        noShowCount: t.patients.noShowCount,
+        safetyAlert: t.patients.safetyAlert,
+      },
+      lead: { id: t.leads.id, name: t.leads.name, phone: t.leads.phone },
+      procedure: { code: t.procedures.code, nameEn: t.procedures.nameEn, nameEs: t.procedures.nameEs },
+    })
+    .from(t.appointments)
+    .innerJoin(t.users, eq(t.users.id, t.appointments.professionalId))
+    .innerJoin(t.chairs, eq(t.chairs.id, t.appointments.chairId))
+    .leftJoin(t.patients, eq(t.patients.id, t.appointments.patientId))
+    .leftJoin(t.leads, eq(t.leads.id, t.appointments.leadId))
+    .leftJoin(t.procedures, eq(t.procedures.id, t.appointments.procedureId));
+}
+export type AgendaItem = Awaited<ReturnType<typeof listAppointments>>[number];
+
+/** Appointments of the clinic days `from`..`to`, both included. */
+export async function listAppointments(
+  ctx: Ctx,
+  range: { from: string; to: string; professionalId?: string; chairId?: string; live?: boolean },
+) {
+  authorize(ctx, "agenda:read");
+  const { start, end } = rangeOf(range.from, range.to, ctx.clinic.timezone);
+  return appointmentQuery(ctx)
+    .where(
+      and(
+        eq(t.appointments.clinicId, ctx.clinic.id),
+        ownAppointment(ctx),
+        lt(t.appointments.startsAt, end),
+        gt(t.appointments.endsAt, start),
+        range.professionalId ? eq(t.appointments.professionalId, range.professionalId) : undefined,
+        range.chairId ? eq(t.appointments.chairId, range.chairId) : undefined,
+        range.live ? inArray(t.appointments.status, LIVE_STATUSES) : undefined,
+      ),
+    )
+    .orderBy(asc(t.appointments.startsAt));
+}
+
+export async function patientAppointments(ctx: Ctx, patientId: string) {
+  authorize(ctx, "agenda:read");
+  await findPatient(ctx, patientId);
+  return appointmentQuery(ctx)
+    .where(
+      and(
+        eq(t.appointments.clinicId, ctx.clinic.id),
+        ownAppointment(ctx),
+        eq(t.appointments.patientId, patientId),
+      ),
+    )
+    .orderBy(sql`${t.appointments.startsAt} desc`);
+}
+
+export async function getAppointment(ctx: Ctx, id: string) {
+  authorize(ctx, "agenda:read");
+  const [row] = z.uuid().safeParse(id).success
+    ? await appointmentQuery(ctx).where(
+        and(eq(t.appointments.id, id), eq(t.appointments.clinicId, ctx.clinic.id), ownAppointment(ctx)),
+      )
+    : [];
+  if (!row) throw new AppError("not_found");
+  return row;
+}
+
+export async function listChairs(ctx: Ctx, activeOnly = true) {
+  return ctx.db
+    .select()
+    .from(t.chairs)
+    .where(and(eq(t.chairs.clinicId, ctx.clinic.id), activeOnly ? eq(t.chairs.isActive, true) : undefined))
+    .orderBy(asc(t.chairs.name));
+}
+
+/** Active staff who may hold appointments, with their roles. */
+export async function listProfessionals(ctx: Ctx) {
+  const { rows } = await ctx.db.execute<{ id: string; name: string; roles: string[] }>(sql`
+    select u.id, u.name, array_agg(r.role order by r.role) as roles
+    from users u join user_roles r on r.user_id = u.id
+    where u.clinic_id = ${ctx.clinic.id} and u.is_active
+    group by u.id, u.name
+    having array_agg(r.role) && array['dentist', 'hygienist', 'external_dentist']
+    order by u.name`);
+  return rows;
+}
+
+export const appointmentInput = z
+  .object({
+    patientId: v.optionalUuid.default(null),
+    leadId: v.optionalUuid.default(null),
+    planId: v.optionalUuid.default(null),
+    chairId: v.uuid,
+    professionalId: v.uuid,
+    procedureId: v.optionalUuid.default(null),
+    type: z.enum(APPOINTMENT_TYPES, "required"),
+    day: v.day,
+    time: v.clock,
+    durationMinutes: v.integer(5, 480),
+    note: v.optionalText(300).default(null),
+  })
+  .refine((a) => a.patientId !== null || a.leadId !== null, {
+    error: "patient_or_lead",
+    path: ["patientId"],
+  });
+export type AppointmentInput = z.input<typeof appointmentInput>;
+
+/** Checks everything about a slot except overlaps, which the database refuses by itself. */
+async function checkSlot(ctx: Ctx, data: z.output<typeof appointmentInput>) {
+  const { timezone, opensAt, closesAt } = ctx.clinic;
+  const startsAt = wallClockToInstant(data.day, data.time, timezone);
+  if (!startsAt) throw new AppError("time_does_not_exist", {}, "time");
+  if (data.day < today(timezone, ctx.now())) throw new AppError("in_the_past", {}, "day");
+  const start = minutesOf(data.time);
+  if (start < minutesOf(opensAt) || start + data.durationMinutes > minutesOf(closesAt))
+    throw new AppError("outside_hours", { opensAt, closesAt }, "time");
+  const [chair] = await ctx.db
+    .select()
+    .from(t.chairs)
+    .where(
+      and(eq(t.chairs.id, data.chairId), eq(t.chairs.clinicId, ctx.clinic.id), eq(t.chairs.isActive, true)),
+    );
+  if (!chair) throw new AppError("not_found", {}, "chairId");
+  const [user] = await ctx.db
+    .select()
+    .from(t.users)
+    .where(
+      and(
+        eq(t.users.id, data.professionalId),
+        eq(t.users.clinicId, ctx.clinic.id),
+        eq(t.users.isActive, true),
+      ),
+    );
+  if (!user) throw new AppError("not_found", {}, "professionalId");
+  const roles = await rolesOf(ctx.db, user.id);
+  if (!canTreat(roles)) throw new AppError("professional_cannot_treat", {}, "professionalId");
+  const procedure = data.procedureId ? await findProcedure(ctx, data.procedureId) : null;
+  // A hygienist may only take recall visits and the acts the catalogue allows them (Ley 10/1986, RD 1594/1994).
+  if (!canOwnPlans(roles) && !(procedure ? procedure.hygienistAllowed : data.type === "recall"))
+    throw new AppError("hygienist_not_allowed", {}, "professionalId");
+  return { startsAt, endsAt: new Date(startsAt.getTime() + data.durationMinutes * 60_000) };
+}
+
+/** Turns the database's overlap refusal into a message about the chair or the professional. */
+async function refusingOverlaps<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const constraint = pgError(error)?.constraint;
+    if (constraint === "appointments_chair_overlap") throw new AppError("chair_taken", {}, "chairId");
+    if (constraint === "appointments_professional_overlap")
+      throw new AppError("professional_taken", {}, "professionalId");
+    throw error;
+  }
+}
+
+export async function bookAppointment(ctx: Ctx, input: AppointmentInput) {
+  authorize(ctx, "agenda:write");
+  const data = appointmentInput.parse(input);
+  return refusingOverlaps(() =>
+    write(ctx, async (w) => {
+      const lead = data.leadId ? await findLead(w, data.leadId) : null;
+      const patientId = data.patientId ?? lead?.patientId ?? null;
+      if (patientId) await findPatient(w, patientId);
+      if (data.planId && (await findPlan(w, data.planId)).patientId !== patientId)
+        throw new AppError("not_found", {}, "planId");
+      const slot = await checkSlot(w, data);
+      const { day: _day, time: _time, durationMinutes: _duration, ...rest } = data;
+      const [appointment] = await w.db
+        .insert(t.appointments)
+        .values({
+          ...rest,
+          ...slot,
+          patientId,
+          clinicId: w.clinic.id,
+          bookedAt: w.now(),
+          createdBy: w.actor.userId,
+        })
+        .returning();
+      if (!appointment) throw new AppError("conflict");
+      record(w, appointment, "appointment.booked");
+      if (
+        lead &&
+        FIRST_VISIT_TYPES.includes(data.type) &&
+        ["new", "contacted", "lost"].includes(lead.stage)
+      ) {
+        if (!lead.firstResponseAt)
+          await w.db.update(t.leads).set({ firstResponseAt: w.now() }).where(eq(t.leads.id, lead.id));
+        await setLeadStage(w, lead, "visit_booked");
+      }
+      const leadDays = daysBetween(today(w.clinic.timezone, w.now()), data.day);
+      return {
+        appointment,
+        lateFirstVisit: FIRST_VISIT_TYPES.includes(data.type) && leadDays > w.clinic.firstVisitMaxDays,
+      };
+    }),
+  );
+}
+
+function record(w: WriteCtx, appointment: Appointment, type: string, extra: Record<string, string> = {}) {
+  const payload = { type: appointment.type, startsAt: appointment.startsAt.toISOString(), ...extra };
+  w.audit({
+    action: type,
+    entity: "appointment",
+    entityId: appointment.id,
+    patientId: appointment.patientId,
+    changes: payload,
+  });
+  w.activity({
+    type,
+    patientId: appointment.patientId,
+    leadId: appointment.leadId,
+    planId: appointment.planId,
+    payload,
+  });
+}
+
+async function lockAppointment(w: WriteCtx, id: string): Promise<Appointment> {
+  const [row] = z.uuid().safeParse(id).success
+    ? await w.db
+        .select()
+        .from(t.appointments)
+        .where(and(eq(t.appointments.id, id), eq(t.appointments.clinicId, w.clinic.id), ownAppointment(w)))
+        .for("update")
+    : [];
+  if (!row) throw new AppError("not_found");
+  return row;
+}
+
+export async function rescheduleAppointment(
+  ctx: Ctx,
+  id: string,
+  input: {
+    chairId: string;
+    professionalId: string;
+    day: string;
+    time: string;
+    durationMinutes: number | string;
+  },
+) {
+  authorize(ctx, "agenda:write");
+  return refusingOverlaps(() =>
+    write(ctx, async (w) => {
+      const before = await lockAppointment(w, id);
+      if (before.status !== "booked" && before.status !== "confirmed")
+        throw new AppError("status_not_allowed");
+      const data = appointmentInput.parse({ ...before, ...input });
+      const slot = await checkSlot(w, data);
+      const [after] = await w.db
+        .update(t.appointments)
+        .set({ ...slot, chairId: data.chairId, professionalId: data.professionalId, status: "booked" })
+        .where(eq(t.appointments.id, id))
+        .returning();
+      record(w, after!, "appointment.rescheduled", { from: before.startsAt.toISOString() });
+    }),
+  );
+}
+
+const NEXT_STATUS: Record<AppointmentStatus, readonly AppointmentStatus[]> = {
+  booked: ["confirmed", "attended", "no_show", "cancelled", "late_cancelled"],
+  confirmed: ["attended", "no_show", "cancelled", "late_cancelled"],
+  // A wrong no-show can be corrected; the patient's counter goes back too.
+  no_show: ["attended"],
+  attended: [],
+  cancelled: [],
+  late_cancelled: [],
+};
+export const nextStatuses = (status: AppointmentStatus) => NEXT_STATUS[status];
+
+export async function setAppointmentStatus(ctx: Ctx, id: string, status: unknown) {
+  authorize(ctx, "agenda:write");
+  const next = z.enum(APPOINTMENT_STATUSES).parse(status);
+  return refusingOverlaps(() =>
+    write(ctx, async (w) => {
+      const appointment = await lockAppointment(w, id);
+      if (!nextStatuses(appointment.status).includes(next)) throw new AppError("status_not_allowed");
+      const day = dayOf(appointment.startsAt, w.clinic.timezone);
+      if ((next === "attended" || next === "no_show") && day > today(w.clinic.timezone, w.now()))
+        throw new AppError("not_started_yet");
+      await w.db.update(t.appointments).set({ status: next }).where(eq(t.appointments.id, id));
+      record(w, appointment, "appointment.status_changed", { from: appointment.status, to: next });
+      if (next === "attended") await onAttended(w, appointment, day);
+      if (next === "no_show") await onNoShow(w, appointment);
+    }),
+  );
+}
+
+const countNoShow = (w: WriteCtx, patientId: string, by: 1 | -1) =>
+  w.db
+    .update(t.patients)
+    .set({ noShowCount: sql`greatest(0, ${t.patients.noShowCount} + ${by})` })
+    .where(eq(t.patients.id, patientId));
+
+async function onNoShow(w: WriteCtx, appointment: Appointment) {
+  if (appointment.patientId) await countNoShow(w, appointment.patientId, 1);
+  await startCadence(w, "no_show", {
+    appointmentId: appointment.id,
+    patientId: appointment.patientId,
+    leadId: appointment.leadId,
+    planId: appointment.planId,
+  });
+}
+
+async function onAttended(w: WriteCtx, appointment: Appointment, day: string) {
+  if (appointment.status === "no_show" && appointment.patientId) {
+    await countNoShow(w, appointment.patientId, -1);
+    await w.db
+      .update(t.tasks)
+      .set({ status: "cancelled" })
+      .where(and(eq(t.tasks.appointmentId, appointment.id), eq(t.tasks.status, "open")));
+  }
+  if (appointment.leadId) {
+    const lead = await findLead(w, appointment.leadId);
+    if (lead.stage !== "converted") await setLeadStage(w, lead, "attended");
+  }
+  if (appointment.planId && appointment.type === "treatment")
+    await startTreatment(w, await findPlan(w, appointment.planId));
+  if (appointment.patientId) {
+    await w.db
+      .update(t.patients)
+      .set({ status: "active" })
+      .where(and(eq(t.patients.id, appointment.patientId), eq(t.patients.status, "lapsed")));
+    if (appointment.type === "recall") await advanceRecall(w, appointment, day);
+  }
+}
+
+/** A recall visit moves the matching schedule forward from the day of the visit. */
+async function advanceRecall(w: WriteCtx, appointment: Appointment, day: string) {
+  const procedure = appointment.procedureId ? await findProcedure(w, appointment.procedureId) : null;
+  const schedules = await w.db
+    .select()
+    .from(t.recallSchedules)
+    .where(and(eq(t.recallSchedules.patientId, appointment.patientId!), eq(t.recallSchedules.isActive, true)))
+    .orderBy(asc(t.recallSchedules.dueOn));
+  const schedule = schedules.find((s) => s.type === procedure?.recallType) ?? schedules[0];
+  if (schedule)
+    await w.db
+      .update(t.recallSchedules)
+      .set({ lastVisitOn: day, dueOn: addMonths(day, schedule.intervalMonths) })
+      .where(eq(t.recallSchedules.id, schedule.id));
+}
+
+/** Free gaps of at least `minutes` in one chair and professional, for the next `days` clinic days. */
+export async function findSlots(
+  ctx: Ctx,
+  input: { chairId: string; professionalId: string; from: string; minutes: number; days?: number },
+) {
+  authorize(ctx, "agenda:read");
+  const { timezone, opensAt, closesAt } = ctx.clinic;
+  const slots: { day: string; time: string }[] = [];
+  const now = ctx.now();
+  for (let offset = 0; offset < (input.days ?? 5) && slots.length < 6; offset++) {
+    const day = addDays(input.from, offset);
+    const { start, end } = dayRange(day, timezone);
+    const busy = await ctx.db
+      .select({ s: t.appointments.startsAt, e: t.appointments.endsAt })
+      .from(t.appointments)
+      .where(
+        and(
+          eq(t.appointments.clinicId, ctx.clinic.id),
+          inArray(t.appointments.status, LIVE_STATUSES),
+          gte(t.appointments.startsAt, start),
+          lt(t.appointments.startsAt, end),
+          sql`(${t.appointments.chairId} = ${input.chairId} or ${t.appointments.professionalId} = ${input.professionalId})`,
+        ),
+      );
+    for (let m = minutesOf(opensAt); m + input.minutes <= minutesOf(closesAt) && slots.length < 6; m += 15) {
+      const time = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+      const from = wallClockToInstant(day, time, timezone);
+      if (!from || from < now) continue;
+      const to = new Date(from.getTime() + input.minutes * 60_000);
+      if (busy.some((b) => b.s < to && b.e > from)) continue;
+      slots.push({ day, time });
+      m += input.minutes - 15;
+    }
+  }
+  return slots;
+}
+
+/** Accepted plans whose patient has nothing booked: the "accepted, not started" leak. */
+export async function acceptedWithoutVisit(ctx: Ctx, limit = 6) {
+  authorize(ctx, "plans:read");
+  const rows = await ctx.db
+    .select({
+      plan: t.treatmentPlans,
+      patient: { firstName: t.patients.firstName, lastName: t.patients.lastName },
+      total: sql<number>`count(*) over ()`.mapWith(Number),
+    })
+    .from(t.treatmentPlans)
+    .innerJoin(t.patients, eq(t.patients.id, t.treatmentPlans.patientId))
+    .where(
+      and(
+        eq(t.treatmentPlans.clinicId, ctx.clinic.id),
+        inArray(t.treatmentPlans.stage, ["accepted", "financing_pending", "in_treatment"]),
+        ne(t.patients.status, "archived"),
+        sql`not exists (select 1 from appointments a where a.patient_id = ${t.patients.id} and a.status in ('booked', 'confirmed') and a.starts_at > ${ctx.now()})`,
+      ),
+    )
+    .orderBy(asc(t.treatmentPlans.acceptedAt))
+    .limit(limit);
+  return { rows, total: rows[0]?.total ?? 0 };
+}
