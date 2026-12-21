@@ -1,4 +1,5 @@
 import { type MessageFormatElement, parse, TYPE } from "@formatjs/icu-messageformat-parser";
+import { globSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import en from "@messages/en.json";
 import es from "@messages/es-ES.json";
@@ -46,6 +47,16 @@ describe("messages", () => {
   it("are never empty", () => {
     const empty = [...english, ...spanish].filter(([, text]) => text.trim() === "");
     expect(empty.map(([key]) => key)).toEqual([]);
+  });
+
+  it("name every action the access log can hold", () => {
+    const source = globSync("src/server/**/*.ts").map((file) => readFileSync(file, "utf8"));
+    const actions = source
+      .flatMap((text) => [...text.matchAll(/\baction:\s*([^;]*?)(?:,\s*\w+:|\}|,\s*\n)/g)])
+      .flatMap(([, value]) => [...value!.matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map(([, name]) => name!));
+    expect(actions.length).toBeGreaterThan(60);
+    const unnamed = actions.filter((name) => !english.has(`audit.actions.${name.replace(".", "_")}`));
+    expect([...new Set(unnamed)]).toEqual([]);
   });
 
   it("the placeholder reader tells arguments from plural branches", () => {
