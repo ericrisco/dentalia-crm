@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: dentalia
+          POSTGRES_PASSWORD: dentalia
+          POSTGRES_DB: dentalia_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dentalia -d dentalia_test"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://dentalia:dentalia@localhost:5432/dentalia_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Verify
+        run: scripts/verify.sh
+      - name: Known vulnerabilities in production dependencies
+        run: npm audit --omit=dev --audit-level=high
