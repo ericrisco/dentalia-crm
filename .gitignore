@@ -62,3 +62,18 @@
 !/02-DOCS/wiki/**/[Ss][Kk][Ii][Ll][Ll].*.md
 !/02-DOCS/wiki/harness/installation-plan.md
 # rsc-brain:end
+
+# app
+node_modules/
+.next/
+dist/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+playwright-report/
+test-results/
+coverage/
+.DS_Store
+._*

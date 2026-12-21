@@ -1,0 +1,45 @@
+# Dentalia CRM: app + Postgres + Mailpit. `docker compose up --build` starts a demo clinic.
+name: dentalia-crm
+
+services:
+  app:
+    build: .
+    image: dentalia-crm:local
+    ports: ["127.0.0.1:${APP_PORT:-3000}:3000"]
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      DATABASE_URL: postgres://dentalia_app:${APP_DB_PASSWORD:-dentalia_app}@postgres:5432/dentalia
+      MIGRATION_DATABASE_URL: postgres://dentalia:${POSTGRES_PASSWORD:-dentalia}@postgres:5432/dentalia
+      # Development value. Set your own in .env: openssl rand -base64 32
+      APP_SECRET: ${APP_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS0zMmJ5dGU=}
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      MAIL_FROM: ${MAIL_FROM:-Dentalia CRM <no-reply@dentalia.example>}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      SEED_DEMO: ${SEED_DEMO:-true}
+    depends_on:
+      postgres: { condition: service_healthy }
+      mailpit: { condition: service_started }
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: dentalia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dentalia}
+      POSTGRES_DB: dentalia
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dentalia -d dentalia"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:${MAILPIT_PORT:-8025}:8025", "127.0.0.1:${SMTP_PORT:-1025}:1025"]
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

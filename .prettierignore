@@ -1,0 +1,13 @@
+.next
+node_modules
+dist
+drizzle
+package-lock.json
+.claude
+.rsc
+.rsc.json
+01-TOOLS
+02-DOCS
+playwright-report
+test-results
+next-env.d.ts

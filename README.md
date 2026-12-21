@@ -1,7 +1,7 @@
 # Dentalia CRM
 
 An open-source (MIT) CRM for dental clinics: leads and their sources, patients, treatment plans and quotes
-(*presupuestos*), a pipeline to the close, agenda, follow-ups and recall, KPIs, an audit log, and an MCP server
+(_presupuestos_), a pipeline to the close, agenda, follow-ups and recall, KPIs, an audit log, and an MCP server
 so AI agents can help under human approval. Spain first, with the UI in English and Spanish.
 
 **Status:** research and product definition (phase 1). No application code yet.
