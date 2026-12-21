@@ -387,6 +387,37 @@ describe("treatment and money", () => {
 });
 
 describe("the plan board", () => {
+  it("adds what the patient accepted, not what was quoted", async () => {
+    const other = await makeTeam(db);
+    const prices = await makeCatalogue(db, other.clinic);
+    const patient = await createPatient(other.receptionist, { firstName: "Half", lastName: "Accepted" });
+    const plan = await createPlan(other.dentist, {
+      patientId: patient.id,
+      title: "x",
+      dentistId: other.dentist.actor.userId!,
+    });
+    const first = (await getPlan(other.dentist, plan.id)).version.alternatives[0]!;
+    for (const procedure of [prices.implant, prices.whitening])
+      await saveLine(other.dentist, plan.id, null, {
+        phaseId: first.phases[0]!.id,
+        procedureId: procedure.id,
+        priceListId: prices.list.id,
+        tooth: procedure.unit === "tooth" ? 11 : null,
+      });
+    await presentPlan(other.coordinator, plan.id, {});
+    const { version } = await getPlan(other.coordinator, plan.id);
+    const lines = version.alternatives[0]!.phases[0]!.lines;
+    await acceptPlan(other.coordinator, plan.id, {
+      alternativeId: version.alternatives[0]!.id,
+      lineIds: [lines.find((line) => line.code === "IMP-01")!.id],
+      evidence: "signature_on_paper",
+      channel: "in_person",
+      signerName: "Half Accepted",
+    });
+    const accepted = (await planBoard(other.coordinator, {})).find((c) => c.stage === "accepted");
+    expect(accepted).toMatchObject({ count: 1, cents: 120_000 });
+  });
+
   it("counts and adds every card of a stage and filters by value band", async () => {
     const other = await makeTeam(db);
     const prices = await makeCatalogue(db, other.clinic);

@@ -116,7 +116,10 @@ export async function planBoard(ctx: Ctx, filters: BoardFilters) {
       .select({
         stage: t.treatmentPlans.stage,
         n: count(),
-        cents: sum(t.treatmentPlans.totalCents).mapWith(Number),
+        // After a partial acceptance the plan is worth what the patient said yes to, as on its card.
+        cents: sum(sql`coalesce(${t.treatmentPlans.acceptedCents}, ${t.treatmentPlans.totalCents})`).mapWith(
+          Number,
+        ),
       })
       .from(t.treatmentPlans)
       .where(where)
