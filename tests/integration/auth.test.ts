@@ -93,7 +93,9 @@ describe("password reset", () => {
   it("works once, within the hour, and closes every session", async () => {
     const user = await makeUser(db, clinic, ["receptionist"], { passwordHash });
     const { token } = await login(db, { email: user.email, password: PASSWORD }, request, NOW);
-    await requestPasswordReset(db, { email: user.email }, request, APP, NOW);
+    await (
+      await requestPasswordReset(db, { email: user.email }, request, APP, NOW)
+    )?.();
     const link = lastLinkToken();
     await refuses(
       resetPassword(db, { token: link, password: "a brand new secret" }, request, later(61 * 60_000)),
@@ -113,7 +115,7 @@ describe("password reset", () => {
   it("says nothing about unknown addresses", async () => {
     await expect(
       requestPasswordReset(db, { email: "ghost@clinic.example" }, request, APP, NOW),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     expect(mail).not.toHaveBeenCalled();
   });
 });

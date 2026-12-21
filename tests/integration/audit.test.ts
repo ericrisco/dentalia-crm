@@ -50,7 +50,7 @@ describe("audit log", () => {
     expect(rows[1]).toMatchObject({
       actorType: "user",
       actorId: team.receptionist.actor.userId,
-      changes: { lastName: { from: "Prado", to: "Prado Gil" } },
+      changes: { lastName: "changed" },
     });
   });
 
