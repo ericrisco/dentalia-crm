@@ -1,4 +1,4 @@
-import { and, eq, inArray, lte } from "drizzle-orm";
+import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import {
   type AppointmentType,
   type Channel,
@@ -619,7 +619,13 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
           lostReason: objection ?? r.pick(["price", "price", "competitor", "timing", "moved_away"] as const),
         }),
       );
-    else later(wait(r.int(3, 8)), (m) => movePlan(ctx("marta", m), planId, { stage: "negotiation" }));
+    else
+      later(wait(r.int(3, 8)), async (m) => {
+        await movePlan(ctx("marta", m), planId, { stage: "negotiation" });
+        // Quotes nobody answers are closed once they are out of date.
+        if (r.chance(0.85))
+          later(wait(r.int(92, 100)), (x) => movePlan(ctx("marta", x), planId, { stage: "expired" }));
+      });
   }
 
   async function accept(when: Date, planId: string) {
@@ -774,8 +780,8 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
           });
           await firstVisit(m, created.id, interest);
         });
-      else if (fate < 0.95)
-        later(new Date(moment.getTime() + r.int(2, 9) * 86_400_000), (m) =>
+      else
+        later(new Date(moment.getTime() + r.int(4, 18) * 86_400_000), (m) =>
           moveLead(ctx("rocio", m), created.id, {
             stage: "lost",
             lostReason: r.pick(["unreachable", "price", "competitor", "out_of_area"] as const),
@@ -813,10 +819,11 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
       // People booked far ahead come less often.
       show: soon ? 0.86 : 0.64,
       onMissed: async (m) => {
-        if (r.chance(0.5))
-          later(new Date(m.getTime() + 2 * 86_400_000), (x) =>
-            moveLead(ctx("rocio", x), leadId, { stage: "lost", lostReason: "no_show" }),
-          );
+        const again = r.chance(0.4);
+        later(new Date(m.getTime() + 2 * 86_400_000), async (x) => {
+          if (again) await firstVisit(x, leadId, interest);
+          else await moveLead(ctx("rocio", x), leadId, { stage: "lost", lostReason: "no_show" });
+        });
       },
       onAttended: async (m) => {
         const done = new Date(m.getTime() + 40 * 60_000);
@@ -853,6 +860,8 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
   }
 
   // ─── the calendar of the simulation
+  // These patients stopped coming. The check-ups screen exists to win them back.
+  const lapsed = new Set(insertedPatients.filter((p) => p.status === "lapsed").map((p) => p.id));
   for (let i = 0; i < HISTORY_DAYS; i++) {
     const day = addDays(start, i);
     const amount = isWorkday(day)
@@ -872,8 +881,11 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
         .select()
         .from(t.recallSchedules)
         .where(and(eq(t.recallSchedules.clinicId, clinicId), lte(t.recallSchedules.dueOn, addDays(day, 14))))
-        .limit(40);
-      for (const recall of due.filter(() => r.chance(0.09)).slice(0, 2)) {
+        .limit(80);
+      for (const recall of due
+        .filter((d) => !lapsed.has(d.patientId))
+        .filter(() => r.chance(0.09))
+        .slice(0, 2)) {
         const upcoming = await db.$count(
           t.appointments,
           and(
@@ -915,27 +927,22 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
           );
     });
   }
+  const recent = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
   // A few leads from the last hours that nobody has answered yet.
-  for (const minutes of [6, 24, 95, 210])
-    later(new Date(now.getTime() - minutes * 60_000), (when) => lead(when, { quiet: true }));
+  for (const minutes of [6, 24, 95, 210]) later(recent(minutes), (when) => lead(when, { quiet: true }));
   // Financing refused is rare enough that chance might leave it out of the demo.
   later(at(nextWorkday(addDays(todayIs, -30)), 12), (when) =>
     startPlan(when, insertedPatients[3]!.id, "implants", { fate: "reject", reason: "financing_refused" }),
   );
 
-  while (queue.length > 0) {
-    queue.sort((a, b) => a.when.getTime() - b.when.getTime() || a.order - b.order);
-    const event = queue.shift()!;
-    try {
-      await event.run(event.when);
-    } catch (error) {
-      // Two storylines can contradict each other (a lead lost while a visit was being booked). The rule wins.
-      if (!(error instanceof AppError)) throw error;
-    }
-  }
-
-  // ─── the coming days: check-ups already booked, so the agenda looks like a working week
+  // The coming days: treatments and check-ups already booked, so the agenda looks like a working week.
   const pool = insertedPatients.filter((p) => p.status === "active");
+  const codes = {
+    laura: ["PREV-01"],
+    tomas: ["CIR-02"],
+    elena: ["ORTO-01"],
+    javier: ["REST-01", "ENDO-01", "DIAG-01"],
+  };
   for (let d = 0; d <= 9; d++) {
     const day = addDays(todayIs, d);
     for (const who of ["laura", "javier", "elena", "tomas"] as const) {
@@ -943,46 +950,30 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
       const wanted = d === 0 ? r.int(3, 5) : Math.max(1, 5 - Math.floor(d / 2));
       for (let k = 0; k < wanted; k++) {
         const patient = pool[(d * 13 + k * 5 + ROOM_OF[who] * 17) % pool.length]!;
-        const code =
-          who === "laura"
-            ? "PREV-01"
-            : who === "tomas"
-              ? "CIR-02"
-              : who === "elena"
-                ? "ORTO-01"
-                : r.pick(["REST-01", "ENDO-01", "DIAG-01"]);
-        const minutes = byCode.get(code)!.durationMinutes;
-        const slot = reserve(who, day, minutes, 1);
-        if (!slot) continue;
-        const bookedAt = new Date(at(day, 9).getTime() - r.int(3, 15) * 86_400_000);
-        const { appointment } = await bookAppointment(ctx("rocio", bookedAt), {
-          patientId: patient.id,
-          chairId: chairs[ROOM_OF[who]]!.id,
-          professionalId: actors[who].userId,
-          procedureId: byCode.get(code)!.id,
-          type: who === "laura" ? "recall" : "treatment",
-          day: slot.day,
-          time: slot.time,
-          durationMinutes: minutes,
+        later(at(nextWorkday(addDays(todayIs, -r.int(3, 15))), r.int(9, 19), r.int(0, 59)), async (when) => {
+          const procedure = byCode.get(r.pick(codes[who]))!;
+          const slot = reserve(who, day, procedure.durationMinutes, 1);
+          if (!slot) return;
+          const { appointment } = await bookAppointment(ctx("rocio", when), {
+            patientId: patient.id,
+            chairId: chairs[ROOM_OF[who]]!.id,
+            professionalId: actors[who].userId,
+            procedureId: procedure.id,
+            type: who === "laura" ? "recall" : "treatment",
+            day: slot.day,
+            time: slot.time,
+            durationMinutes: procedure.durationMinutes,
+          });
+          const status = (moment: Date, next: string) =>
+            later(moment, (m) => setAppointmentStatus(ctx("rocio", m), appointment.id, next));
+          if (r.chance(d <= 1 ? 0.75 : 0.35)) status(new Date(when.getTime() + 86_400_000), "confirmed");
+          status(appointment.startsAt, r.chance(0.93) ? "attended" : "no_show");
         });
-        const over = appointment.startsAt < now;
-        if (over)
-          await setAppointmentStatus(
-            ctx("rocio", appointment.startsAt),
-            appointment.id,
-            r.chance(0.93) ? "attended" : "no_show",
-          );
-        else if (r.chance(d <= 1 ? 0.75 : 0.35))
-          await setAppointmentStatus(
-            ctx("rocio", new Date(Math.min(now.getTime(), bookedAt.getTime() + 86_400_000))),
-            appointment.id,
-            "confirmed",
-          );
       }
     }
   }
 
-  // ─── an AI agent with proposals waiting for a person
+  // An AI agent with proposals waiting for a person.
   const [token] = await db
     .insert(t.apiTokens)
     .values({
@@ -993,7 +984,7 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
       tokenHash: keyedHash("api-token", randomToken()),
       scopes: data.AGENT.scopes,
       expiresAt: new Date(now.getTime() + 80 * 86_400_000),
-      lastUsedAt: new Date(now.getTime() - 40 * 60_000),
+      lastUsedAt: recent(40),
       createdAt: new Date(now.getTime() - 10 * 86_400_000),
     })
     .returning();
@@ -1006,61 +997,64 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
       token: { id: token!.id, name: token!.name, scopes: data.AGENT.scopes },
     },
   });
-  const recent = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
-  const [waitingLead] = await db
-    .select()
-    .from(t.leads)
-    .where(and(eq(t.leads.clinicId, clinicId), eq(t.leads.stage, "new")))
-    .limit(1);
-  const waiting = await db
-    .select()
-    .from(t.treatmentPlans)
-    .where(and(eq(t.treatmentPlans.clinicId, clinicId), eq(t.treatmentPlans.stage, "negotiation")))
-    .limit(4);
-  if (waitingLead)
-    await proposeDraft(
-      agent(recent(41)),
-      "message",
-      "Lleva más de una hora sin respuesta y pidió información por escrito.",
-      {
+  const undecided = () =>
+    db
+      .select()
+      .from(t.treatmentPlans)
+      .where(and(eq(t.treatmentPlans.clinicId, clinicId), eq(t.treatmentPlans.stage, "negotiation")))
+      .orderBy(desc(t.treatmentPlans.totalCents))
+      .limit(3);
+  later(recent(1500), async (when) => {
+    const plan = (await undecided())[2];
+    if (!plan) return;
+    const draft = await proposeDraft(agent(when), "message", "Seguimiento del día 7 según la cadencia.", {
+      channel: "email",
+      patientId: plan.patientId,
+      body: "Hola. Te escribimos de Clínica Dental Brisamar por si te ha quedado alguna duda sobre el presupuesto. Podemos empezar por una sola fase si te resulta más cómodo.",
+    });
+    later(new Date(when.getTime() + 3_600_000), (m) => approveDraft(ctx("marta", m), draft.id));
+  });
+  later(recent(41), async (when) => {
+    const [waiting] = await db
+      .select()
+      .from(t.leads)
+      .where(and(eq(t.leads.clinicId, clinicId), eq(t.leads.stage, "new")))
+      .limit(1);
+    if (waiting)
+      await proposeDraft(agent(when), "message", "Lleva más de una hora sin respuesta.", {
         channel: "whatsapp",
-        leadId: waitingLead.id,
-        body: `Hola, ${waitingLead.name.split(" ")[0]}. Soy el asistente automático de Clínica Dental Brisamar. Gracias por escribirnos. ¿Qué día de esta semana te vendría bien una primera visita gratuita? Si lo prefieres, te llama una persona del equipo.`,
-      },
-    );
-  if (waiting[0])
-    await proposeDraft(
-      agent(recent(39)),
-      "task",
-      "El paciente dijo que lo consultaría en casa y no hay ninguna llamada prevista.",
-      {
+        leadId: waiting.id,
+        body: `Hola, ${waiting.name.split(" ")[0]}. Soy el asistente automático de Clínica Dental Brisamar. Gracias por escribirnos. ¿Qué día de esta semana te vendría bien una primera visita gratuita? Si lo prefieres, te llama una persona del equipo.`,
+      });
+  });
+  later(recent(39), async (when) => {
+    const [first, second] = await undecided();
+    if (first)
+      await proposeDraft(agent(when), "task", "Es el presupuesto abierto de mayor importe.", {
         title: "Llamar para resolver dudas de financiación",
         dueOn: nextWorkday(addDays(todayIs, 1)),
         assignee: "role:coordinator",
-        planId: waiting[0].id,
-        patientId: waiting[0].patientId,
-      },
-    );
-  if (waiting[1])
-    await proposeDraft(
-      agent(recent(38)),
-      "stage_change",
-      "Cuatro intentos sin respuesta en dos semanas y el paciente comentó que se mudaba.",
-      { planId: waiting[1].id, move: { stage: "rejected", lostReason: "moved_away", lostNote: null } },
-    );
-  if (waiting[2]) {
-    const draft = await proposeDraft(
-      agent(recent(1500)),
-      "message",
-      "Seguimiento del día 7 según la cadencia.",
-      {
-        channel: "email",
-        patientId: waiting[2].patientId,
-        body: "Hola. Te escribimos de Clínica Dental Brisamar por si te ha quedado alguna duda sobre el presupuesto. Podemos empezar por una sola fase si te resulta más cómodo.",
-      },
-    );
-    await approveDraft(ctx("marta", recent(1440)), draft.id);
+        planId: first.id,
+        patientId: first.patientId,
+      });
+    if (second)
+      await proposeDraft(agent(when), "stage_change", "El paciente comentó que se mudaba de ciudad.", {
+        planId: second.id,
+        move: { stage: "rejected", lostReason: "moved_away", lostNote: null },
+      });
+  });
+
+  while (queue.length > 0) {
+    queue.sort((a, b) => a.when.getTime() - b.when.getTime() || a.order - b.order);
+    const event = queue.shift()!;
+    try {
+      await event.run(event.when);
+    } catch (error) {
+      // Two storylines can contradict each other (a lead lost while a visit was being booked). The rule wins.
+      if (!(error instanceof AppError)) throw error;
+    }
   }
+
   return clinic;
 }
 
