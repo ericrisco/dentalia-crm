@@ -1,0 +1,632 @@
+import {
+  type ApiScope,
+  type CadenceTrigger,
+  type Channel,
+  type LeadInterest,
+  type LeadSource,
+  type Role,
+} from "@/lib/domain";
+
+/* Everything here is invented: the clinic, the people, the insurers and the prices. */
+
+export const DEMO_PASSWORD = "dentalia-demo-2026";
+
+export const CLINIC = {
+  name: "Clínica Dental Brisamar",
+  legalName: "Brisamar Odontología Ficticia, S.L.P.",
+  taxId: "B00000000",
+  address: "Calle de la Marea, 12",
+  city: "Valencia",
+  phone: "960 000 000",
+  email: "hola@brisamar.example",
+  sanitaryRegistry: "DEMO-0000",
+};
+
+export const STAFF: { key: string; name: string; email: string; roles: Role[]; licenceNumber?: string }[] = [
+  {
+    key: "javier",
+    name: "Dr. Javier Montes",
+    email: "javier@brisamar.example",
+    roles: ["owner", "dentist"],
+    licenceNumber: "DEMO-4600",
+  },
+  { key: "ana", name: "Ana Belmonte", email: "ana@brisamar.example", roles: ["manager"] },
+  { key: "marta", name: "Marta Ferrer", email: "marta@brisamar.example", roles: ["coordinator"] },
+  { key: "rocio", name: "Rocío Paredes", email: "rocio@brisamar.example", roles: ["receptionist"] },
+  {
+    key: "elena",
+    name: "Dra. Elena Sanchis",
+    email: "elena@brisamar.example",
+    roles: ["dentist"],
+    licenceNumber: "DEMO-4601",
+  },
+  { key: "laura", name: "Laura Gimeno", email: "laura@brisamar.example", roles: ["hygienist"] },
+  {
+    key: "tomas",
+    name: "Dr. Tomás Rueda",
+    email: "tomas@brisamar.example",
+    roles: ["external_dentist"],
+    licenceNumber: "DEMO-4602",
+  },
+  { key: "ines", name: "Inés Calvo", email: "ines@brisamar.example", roles: ["assistant"] },
+  { key: "pilar", name: "Pilar Soto", email: "pilar@brisamar.example", roles: ["dpo"] },
+];
+
+export const CHAIRS = [
+  "Gabinete 1 · General",
+  "Gabinete 2 · Higiene",
+  "Gabinete 3 · Cirugía",
+  "Gabinete 10 · Ortodoncia",
+];
+
+type Specialty =
+  | "diagnosis"
+  | "prevention"
+  | "restorative"
+  | "endodontics"
+  | "periodontics"
+  | "surgery"
+  | "implants"
+  | "prosthetics"
+  | "orthodontics"
+  | "aesthetics"
+  | "paediatric";
+type Unit = "tooth" | "surface" | "quadrant" | "arch" | "mouth" | "session" | "treatment";
+interface SeedProcedure {
+  code: string;
+  es: string;
+  en: string;
+  specialty: Specialty;
+  unit: Unit;
+  minutes: number;
+  /** Private price and insurer price in euros. `0` in the insurer list means covered. */
+  price: number;
+  insured: number;
+  sessions?: number;
+  hygienist?: boolean;
+  lab?: boolean;
+  taxed?: boolean;
+  recall?: ["hygiene" | "perio_maintenance" | "implant_review" | "ortho_retention" | "child_checkup", number];
+}
+
+/** Example prices for a demo. Spain has no official dental fee schedule: each clinic sets its own. */
+export const PROCEDURES: SeedProcedure[] = [
+  {
+    code: "DIAG-01",
+    es: "Revisión y diagnóstico",
+    en: "Check-up and diagnosis",
+    specialty: "diagnosis",
+    unit: "mouth",
+    minutes: 30,
+    price: 40,
+    insured: 0,
+  },
+  {
+    code: "DIAG-02",
+    es: "Ortopantomografía",
+    en: "Panoramic X-ray",
+    specialty: "diagnosis",
+    unit: "mouth",
+    minutes: 15,
+    price: 35,
+    insured: 0,
+  },
+  {
+    code: "DIAG-03",
+    es: "CBCT (escáner 3D)",
+    en: "CBCT (3D scan)",
+    specialty: "diagnosis",
+    unit: "arch",
+    minutes: 20,
+    price: 110,
+    insured: 75,
+  },
+  {
+    code: "PREV-01",
+    es: "Tartrectomía (limpieza)",
+    en: "Scale and polish",
+    specialty: "prevention",
+    unit: "mouth",
+    minutes: 40,
+    price: 65,
+    insured: 0,
+    hygienist: true,
+    recall: ["hygiene", 6],
+  },
+  {
+    code: "PREV-02",
+    es: "Fluorización",
+    en: "Fluoride treatment",
+    specialty: "prevention",
+    unit: "mouth",
+    minutes: 20,
+    price: 30,
+    insured: 0,
+    hygienist: true,
+  },
+  {
+    code: "PREV-03",
+    es: "Sellador de fisuras",
+    en: "Fissure sealant",
+    specialty: "prevention",
+    unit: "tooth",
+    minutes: 20,
+    price: 35,
+    insured: 18,
+    hygienist: true,
+  },
+  {
+    code: "REST-01",
+    es: "Obturación de composite",
+    en: "Composite filling",
+    specialty: "restorative",
+    unit: "surface",
+    minutes: 45,
+    price: 80,
+    insured: 52,
+  },
+  {
+    code: "REST-02",
+    es: "Reconstrucción",
+    en: "Large restoration",
+    specialty: "restorative",
+    unit: "tooth",
+    minutes: 60,
+    price: 120,
+    insured: 78,
+  },
+  {
+    code: "REST-03",
+    es: "Incrustación cerámica",
+    en: "Ceramic onlay",
+    specialty: "restorative",
+    unit: "tooth",
+    minutes: 60,
+    price: 320,
+    insured: 240,
+    sessions: 2,
+    lab: true,
+  },
+  {
+    code: "ENDO-01",
+    es: "Endodoncia unirradicular",
+    en: "Root canal, single root",
+    specialty: "endodontics",
+    unit: "tooth",
+    minutes: 60,
+    price: 190,
+    insured: 130,
+  },
+  {
+    code: "ENDO-02",
+    es: "Endodoncia multirradicular",
+    en: "Root canal, several roots",
+    specialty: "endodontics",
+    unit: "tooth",
+    minutes: 90,
+    price: 280,
+    insured: 195,
+  },
+  {
+    code: "PERI-01",
+    es: "Raspado y alisado radicular",
+    en: "Scaling and root planing",
+    specialty: "periodontics",
+    unit: "quadrant",
+    minutes: 45,
+    price: 90,
+    insured: 62,
+    hygienist: false,
+    recall: ["perio_maintenance", 4],
+  },
+  {
+    code: "PERI-02",
+    es: "Mantenimiento periodontal",
+    en: "Periodontal maintenance",
+    specialty: "periodontics",
+    unit: "mouth",
+    minutes: 45,
+    price: 95,
+    insured: 70,
+    hygienist: true,
+    recall: ["perio_maintenance", 4],
+  },
+  {
+    code: "CIR-01",
+    es: "Extracción simple",
+    en: "Simple extraction",
+    specialty: "surgery",
+    unit: "tooth",
+    minutes: 30,
+    price: 70,
+    insured: 0,
+  },
+  {
+    code: "CIR-02",
+    es: "Extracción de cordal",
+    en: "Wisdom tooth removal",
+    specialty: "surgery",
+    unit: "tooth",
+    minutes: 60,
+    price: 160,
+    insured: 95,
+  },
+  {
+    code: "CIR-03",
+    es: "Injerto óseo",
+    en: "Bone graft",
+    specialty: "surgery",
+    unit: "tooth",
+    minutes: 75,
+    price: 350,
+    insured: 280,
+  },
+  {
+    code: "CIR-04",
+    es: "Elevación de seno",
+    en: "Sinus lift",
+    specialty: "surgery",
+    unit: "quadrant",
+    minutes: 90,
+    price: 650,
+    insured: 520,
+  },
+  {
+    code: "IMPL-01",
+    es: "Implante de titanio",
+    en: "Titanium implant",
+    specialty: "implants",
+    unit: "tooth",
+    minutes: 90,
+    price: 950,
+    insured: 790,
+    recall: ["implant_review", 12],
+  },
+  {
+    code: "IMPL-02",
+    es: "Corona sobre implante",
+    en: "Crown on implant",
+    specialty: "implants",
+    unit: "tooth",
+    minutes: 45,
+    price: 620,
+    insured: 510,
+    sessions: 2,
+    lab: true,
+  },
+  {
+    code: "PROT-01",
+    es: "Corona de circonio",
+    en: "Zirconia crown",
+    specialty: "prosthetics",
+    unit: "tooth",
+    minutes: 60,
+    price: 480,
+    insured: 390,
+    sessions: 2,
+    lab: true,
+  },
+  {
+    code: "PROT-02",
+    es: "Prótesis completa",
+    en: "Complete denture",
+    specialty: "prosthetics",
+    unit: "arch",
+    minutes: 45,
+    price: 720,
+    insured: 590,
+    sessions: 5,
+    lab: true,
+  },
+  {
+    code: "PROT-03",
+    es: "Prótesis híbrida sobre implantes",
+    en: "Full-arch bridge on implants",
+    specialty: "prosthetics",
+    unit: "arch",
+    minutes: 90,
+    price: 5200,
+    insured: 4600,
+    sessions: 4,
+    lab: true,
+  },
+  {
+    code: "PROT-04",
+    es: "Férula de descarga",
+    en: "Night guard",
+    specialty: "prosthetics",
+    unit: "arch",
+    minutes: 30,
+    price: 290,
+    insured: 220,
+    sessions: 2,
+    lab: true,
+  },
+  {
+    code: "ORTO-01",
+    es: "Estudio de ortodoncia",
+    en: "Orthodontic study",
+    specialty: "orthodontics",
+    unit: "mouth",
+    minutes: 45,
+    price: 90,
+    insured: 45,
+  },
+  {
+    code: "ORTO-02",
+    es: "Ortodoncia con brackets metálicos",
+    en: "Metal braces",
+    specialty: "orthodontics",
+    unit: "treatment",
+    minutes: 60,
+    price: 2600,
+    insured: 2250,
+    sessions: 20,
+  },
+  {
+    code: "ORTO-03",
+    es: "Alineadores transparentes",
+    en: "Clear aligners",
+    specialty: "orthodontics",
+    unit: "treatment",
+    minutes: 45,
+    price: 3900,
+    insured: 3500,
+    sessions: 12,
+    lab: true,
+  },
+  {
+    code: "ORTO-04",
+    es: "Retenedor fijo",
+    en: "Fixed retainer",
+    specialty: "orthodontics",
+    unit: "arch",
+    minutes: 30,
+    price: 180,
+    insured: 140,
+    recall: ["ortho_retention", 12],
+  },
+  {
+    code: "ESTE-01",
+    es: "Blanqueamiento en clínica",
+    en: "In-office whitening",
+    specialty: "aesthetics",
+    unit: "mouth",
+    minutes: 75,
+    price: 300,
+    insured: 250,
+    taxed: true,
+  },
+  {
+    code: "ESTE-02",
+    es: "Carilla de porcelana",
+    en: "Porcelain veneer",
+    specialty: "aesthetics",
+    unit: "tooth",
+    minutes: 60,
+    price: 520,
+    insured: 450,
+    sessions: 2,
+    lab: true,
+  },
+  {
+    code: "INFA-01",
+    es: "Revisión infantil",
+    en: "Child check-up",
+    specialty: "paediatric",
+    unit: "mouth",
+    minutes: 30,
+    price: 35,
+    insured: 0,
+    recall: ["child_checkup", 6],
+  },
+  {
+    code: "INFA-02",
+    es: "Pulpotomía",
+    en: "Pulpotomy",
+    specialty: "paediatric",
+    unit: "tooth",
+    minutes: 40,
+    price: 85,
+    insured: 58,
+  },
+];
+
+export const CADENCES: {
+  trigger: CadenceTrigger;
+  steps: [days: number, channel: Channel, title: string, role: Role][];
+}[] = [
+  {
+    trigger: "quote_presented",
+    steps: [
+      [2, "phone", "Llamar: dudas sobre el presupuesto", "coordinator"],
+      [7, "whatsapp", "Escribir: responder a la objeción", "coordinator"],
+      [14, "phone", "Llamar: proponer empezar por una fase", "coordinator"],
+      [30, "email", "Ofrecer una segunda consulta", "coordinator"],
+      [90, "phone", "Última llamada y revisión del caso", "coordinator"],
+    ],
+  },
+  {
+    trigger: "lead_created",
+    steps: [
+      [0, "phone", "Primera llamada", "receptionist"],
+      [1, "whatsapp", "Segundo intento", "receptionist"],
+      [3, "phone", "Tercer intento", "receptionist"],
+    ],
+  },
+  { trigger: "no_show", steps: [[0, "phone", "Llamar para dar otra cita", "receptionist"]] },
+];
+
+export const FIRST_NAMES = [
+  "Lucía",
+  "Hugo",
+  "Martina",
+  "Mateo",
+  "Sofía",
+  "Leo",
+  "Paula",
+  "Daniel",
+  "Valeria",
+  "Pablo",
+  "Carmen",
+  "Álvaro",
+  "Noa",
+  "Adrián",
+  "Irene",
+  "David",
+  "Alba",
+  "Mario",
+  "Nuria",
+  "Diego",
+  "Clara",
+  "Sergio",
+  "Marina",
+  "Óscar",
+  "Teresa",
+  "Iván",
+  "Rosa",
+  "Andrés",
+  "Julia",
+  "Ramón",
+  "Aitana",
+  "Vicente",
+  "Amparo",
+  "Joaquín",
+  "Silvia",
+  "Manuel",
+  "Raquel",
+  "Enrique",
+  "Beatriz",
+  "Tomás",
+];
+export const LAST_NAMES = [
+  "García",
+  "Jiménez",
+  "Navarro",
+  "Molina",
+  "Ortega",
+  "Iborra",
+  "Delgado",
+  "Castro",
+  "Vidal",
+  "Blasco",
+  "Lozano",
+  "Cano",
+  "Prieto",
+  "Marín",
+  "Peris",
+  "Herrero",
+  "Gimeno",
+  "Nadal",
+  "Santos",
+  "Esteve",
+  "Pastor",
+  "Vega",
+  "Bernal",
+  "Soler",
+  "Crespo",
+  "Moya",
+  "Cuesta",
+  "Ferri",
+  "Ribera",
+  "Aguilar",
+  "Pons",
+  "Cabrera",
+  "Llorens",
+  "Sáez",
+  "Montoya",
+  "Alarcón",
+  "Belda",
+  "Pardo",
+  "Redondo",
+  "Tormo",
+];
+export const STREETS = [
+  "Calle del Faro",
+  "Avenida de las Dunas",
+  "Calle de la Brisa",
+  "Plaza del Puerto Viejo",
+  "Calle de las Salinas",
+  "Paseo de los Naranjos",
+];
+
+/** Relative weight of each source among new leads. Referrals lead in Spain. */
+export const SOURCE_WEIGHTS: [LeadSource, number, string?][] = [
+  ["referral", 30],
+  ["google_ads", 16, "implantes-valencia"],
+  ["google_business_profile", 12],
+  ["web_form", 10],
+  ["phone", 9],
+  ["meta_form", 8, "ortodoncia-invisible"],
+  ["insurer_network", 6],
+  ["doctoralia", 5],
+  ["walk_in", 5],
+  ["instagram", 4],
+  ["convenio", 3],
+];
+
+export const MESSAGES: Partial<Record<LeadInterest, string[]>> = {
+  implants: [
+    "Me falta una muela y quería saber precio y si se puede pagar a plazos.",
+    "Quiero pedir presupuesto para dos implantes. Puedo por las tardes.",
+  ],
+  orthodontics: [
+    "Quiero información de los alineadores, ¿cuánto dura el tratamiento?",
+    "Es para mi hija de 14 años. ¿La primera visita es gratis?",
+  ],
+  aesthetics: [
+    "Me caso en primavera y me gustaría blanquearme los dientes.",
+    "Quería saber cuánto cuestan las carillas.",
+  ],
+  checkup: [
+    "Hace tiempo que no me hago una revisión. ¿Tenéis hueco esta semana?",
+    "Acabo de mudarme y busco dentista por la zona.",
+  ],
+  second_opinion: ["Me han dado un presupuesto en otra clínica y quiero comparar."],
+  children: ["¿Atendéis a niños pequeños? Sería su primera vez."],
+  emergency: ["¿Podéis verme hoy?"],
+  other: ["¿Trabajáis con mi seguro?"],
+};
+
+export const COMMERCIAL_NOTES = [
+  "Prefiere que le llamen a partir de las 18:00.",
+  "Quiere consultarlo con su pareja antes de decidir.",
+  "Viene de otra clínica: le importa que siempre le atienda la misma persona.",
+  "Pregunta por pagar en doce meses.",
+  "Le va mejor el gabinete de la planta baja.",
+  "Pide que le enviemos el presupuesto por correo.",
+];
+export const CLINICAL_NOTES = [
+  "Caries activa en molares inferiores. Se explica técnica de cepillado.",
+  "Encías inflamadas, sangrado al sondaje. Programar raspado por cuadrantes.",
+  "Buena osteointegración. Continuar con la fase protésica.",
+  "Bruxismo nocturno. Se recomienda férula de descarga.",
+  "Sin hallazgos. Mantener revisiones semestrales.",
+];
+export const CALL_OUTCOMES = [
+  "Sigue interesado, lo está hablando en casa.",
+  "No contesta, se deja mensaje.",
+  "Pide que le llamemos la semana que viene.",
+  "Quiere empezar por lo más urgente.",
+  "Ha recibido el presupuesto por correo.",
+];
+export const TAGS = ["vip", "familia", "miedo al dentista", "ortodoncia", "implantes", "mañanas", "tardes"];
+export const SAFETY_ALERTS = [
+  "Alergia: ver historia",
+  "Medicación: ver historia",
+  "Precisa profilaxis: ver historia",
+];
+
+export const AGENT = {
+  name: "Asistente de seguimiento",
+  scopes: [
+    "leads:read",
+    "patients:read-basic",
+    "plans:read",
+    "appointments:read",
+    "tasks:read",
+    "tasks:write",
+    "leads:write",
+    "drafts:write",
+  ] satisfies ApiScope[],
+};
