@@ -1,0 +1,400 @@
+import { and, eq, sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { type Database, t } from "@/server/db";
+import { pgError } from "@/server/errors";
+import { planBoard } from "@/server/modules/boards";
+import { saveProcedure, setPrice } from "@/server/modules/catalogue";
+import { createPatient } from "@/server/modules/patients";
+import {
+  acceptPlan,
+  activateAlternative,
+  addAlternative,
+  addFinancing,
+  createNewVersion,
+  createPlan,
+  getPlan,
+  movePlan,
+  presentPlan,
+  recordPayment,
+  removeLine,
+  saveLine,
+  savePhase,
+  saveSchedule,
+  schedulePerPhase,
+  setFinancingStatus,
+  setLineDone,
+} from "@/server/modules/plans";
+import { at, makeCadence, makeCatalogue, makeTeam, testDatabase } from "../support/db";
+import { refuses } from "../support/expect";
+
+let db: Database;
+let team: Awaited<ReturnType<typeof makeTeam>>;
+let catalogue: Awaited<ReturnType<typeof makeCatalogue>>;
+let counter = 0;
+
+beforeAll(async () => {
+  db = await testDatabase();
+  team = await makeTeam(db);
+  catalogue = await makeCatalogue(db, team.clinic);
+  await makeCadence(db, team.clinic, "quote_presented", [2, 7]);
+});
+
+async function draft() {
+  const patient = await createPatient(team.receptionist, {
+    firstName: "Plan",
+    lastName: `Patient ${++counter}`,
+  });
+  const plan = await createPlan(team.dentist, {
+    patientId: patient.id,
+    title: "Rehabilitation",
+    dentistId: team.dentist.actor.userId!,
+  });
+  const load = () => getPlan(team.dentist, plan.id);
+  const phaseId = (await load()).version.alternatives[0]!.phases[0]!.id;
+  const line = (procedure: keyof typeof catalogue, extra: Partial<Parameters<typeof saveLine>[3]> = {}) =>
+    saveLine(team.dentist, plan.id, null, {
+      phaseId,
+      procedureId: catalogue[procedure].id,
+      priceListId: catalogue.list.id,
+      ...extra,
+    });
+  return { patient, plan, load, phaseId, line };
+}
+
+async function presented() {
+  const d = await draft();
+  await d.line("implant", { tooth: 36 });
+  await d.line("filling", { tooth: 16, surfaces: ["M", "O"] });
+  await presentPlan(team.coordinator, d.plan.id, {});
+  const { version } = await d.load();
+  const alternative = version.alternatives[0]!;
+  const lines = alternative.phases.flatMap((p) => p.lines);
+  const accept = (lineIds = lines.map((l) => l.id)) =>
+    acceptPlan(team.coordinator, d.plan.id, {
+      alternativeId: alternative.id,
+      lineIds,
+      evidence: "signature_on_paper",
+      channel: "in_person",
+      signerName: "Plan Patient",
+    });
+  return { ...d, version, alternative, lines, accept };
+}
+
+describe("drafting", () => {
+  it("computes totals on the server from the price list, discount and insurer part", async () => {
+    const d = await draft();
+    await d.line("implant", { tooth: 36, discount: "10" });
+    await d.line("filling", { tooth: 16, surfaces: ["O"], quantity: 2, insurerPays: "50,00" });
+    await d.line("whitening");
+    const { plan, version } = await d.load();
+    expect(version.alternatives[0]!.totals).toEqual({
+      grossCents: 166_000,
+      discountCents: 12_000,
+      insurerCents: 5000,
+      patientCents: 149_000,
+      taxableCents: 30_000,
+    });
+    expect(plan.totalCents).toBe(149_000);
+  });
+
+  it("refuses impossible anatomy and money", async () => {
+    const d = await draft();
+    await refuses(d.line("implant", { tooth: 19 }), "tooth_invalid");
+    await refuses(d.line("implant"), "tooth_required");
+    await refuses(d.line("cleaning", { tooth: 11 }), "tooth_not_applicable");
+    await refuses(d.line("filling", { tooth: 16, surfaces: ["I"] }), "surface_invalid");
+    await refuses(d.line("implant", { tooth: 36, insurerPays: "1300" }), "insurer_exceeds_total");
+    const insert = db.insert(t.planLines).values({
+      clinicId: team.clinic.id,
+      phaseId: d.phaseId,
+      position: 9,
+      procedureId: catalogue.implant.id,
+      code: "X",
+      nameEn: "x",
+      nameEs: "x",
+      unit: "tooth",
+      vatRegime: "exempt_health",
+      tooth: 99,
+      unitPriceCents: 1,
+      totalCents: 1,
+    });
+    expect(
+      pgError(
+        await insert.then(
+          () => null,
+          (e: unknown) => e,
+        ),
+      )?.constraint,
+    ).toBe("plan_lines_fdi_ck");
+  });
+
+  it("uses the active alternative as the amount of the plan", async () => {
+    const d = await draft();
+    await d.line("implant", { tooth: 36 });
+    const b = await addAlternative(team.dentist, d.plan.id, "Filling only");
+    const phaseB = (await d.load()).version.alternatives.find((a) => a.id === b.id)!.phases[0]!.id;
+    await saveLine(team.dentist, d.plan.id, null, {
+      phaseId: phaseB,
+      procedureId: catalogue.filling.id,
+      priceListId: catalogue.list.id,
+      tooth: "36",
+      surfaces: "O",
+    });
+    expect((await d.load()).plan.totalCents).toBe(120_000);
+    await activateAlternative(team.dentist, d.plan.id, b.id);
+    expect((await d.load()).plan.totalCents).toBe(8000);
+  });
+});
+
+describe("a presented quote", () => {
+  it("is frozen, in the application and in the database", async () => {
+    const { plan, lines, phaseId, version, load } = await presented();
+    await refuses(removeLine(team.dentist, plan.id, lines[0]!.id), "plan_not_draft");
+    const attempts = [
+      sql`update plan_lines set unit_price_cents = 1 where id = ${lines[0]!.id}`,
+      sql`delete from plan_lines where id = ${lines[0]!.id}`,
+      sql`update plan_phases set name = 'x' where id = ${phaseId}`,
+      sql`update plan_versions set valid_until = '2030-01-01' where id = ${version.id}`,
+      sql`update plan_versions set status = 'draft' where id = ${version.id}`,
+    ];
+    for (const attempt of attempts)
+      expect(
+        pgError(
+          await db.execute(attempt).then(
+            () => null,
+            (e: unknown) => e,
+          ),
+        )?.code,
+      ).toBe("23001");
+    await saveProcedure(team.manager, catalogue.implant.id, {
+      ...catalogue.implant,
+      nameEn: "Renamed implant",
+    });
+    await setPrice(team.manager, catalogue.list.id, { procedureId: catalogue.implant.id, price: 999_900 });
+    expect((await load()).version.alternatives[0]!.phases[0]!.lines[0]).toMatchObject({
+      nameEn: "Implant",
+      unitPriceCents: 120_000,
+    });
+    await saveProcedure(team.manager, catalogue.implant.id, catalogue.implant);
+    await setPrice(team.manager, catalogue.list.id, { procedureId: catalogue.implant.id, price: 120_000 });
+  });
+
+  it("starts the follow-up cadence and shows the first date on the card", async () => {
+    const { plan, load } = await presented();
+    const tasks = await db.select().from(t.tasks).where(eq(t.tasks.planId, plan.id));
+    expect(tasks.map((task) => task.dueOn).sort()).toEqual(["2026-01-16", "2026-01-21"]);
+    expect((await load()).plan).toMatchObject({
+      stage: "presented",
+      nextFollowupOn: "2026-01-16",
+      presenterId: team.coordinator.actor.userId,
+    });
+  });
+
+  it("cannot be presented while empty", async () =>
+    refuses(presentPlan(team.coordinator, (await draft()).plan.id, {}), "plan_empty"));
+
+  it("cannot be rejected without a reason or expired before its date", async () => {
+    const { plan, load } = await presented();
+    await refuses(movePlan(team.coordinator, plan.id, { stage: "rejected" }), "reason_required");
+    await refuses(movePlan(team.coordinator, plan.id, { stage: "expired" }), "quote_still_valid");
+    await refuses(movePlan(team.coordinator, plan.id, { stage: "in_treatment" }), "move_not_allowed");
+    await movePlan(team.coordinator, plan.id, { stage: "rejected", lostReason: "price" });
+    expect((await load()).plan).toMatchObject({
+      stage: "rejected",
+      lostReason: "price",
+      nextFollowupOn: null,
+    });
+    expect(await db.$count(t.tasks, and(eq(t.tasks.planId, plan.id), eq(t.tasks.status, "open")))).toBe(0);
+  });
+});
+
+describe("acceptance", () => {
+  it("records evidence, cancels follow-ups and allows only some lines", async () => {
+    const { plan, lines, accept, load } = await presented();
+    await refuses(accept([]), "nothing_accepted");
+    await accept([lines[0]!.id]);
+    const detail = await load();
+    expect(detail.plan).toMatchObject({ stage: "accepted", acceptedCents: 120_000, totalCents: 128_000 });
+    expect(detail.acceptances[0]!.acceptance).toMatchObject({
+      isPartial: true,
+      evidence: "signature_on_paper",
+      signerName: "Plan Patient",
+    });
+    expect(detail.version.alternatives[0]!.phases[0]!.lines.map((l) => l.decision)).toEqual([
+      "accepted",
+      "declined",
+    ]);
+    expect(await db.$count(t.tasks, and(eq(t.tasks.planId, plan.id), eq(t.tasks.status, "open")))).toBe(0);
+    await refuses(accept(), "plan_not_presented");
+  });
+
+  it("never changes the accepted version: an edit becomes a new one", async () => {
+    const { plan, accept, load, lines } = await presented();
+    await accept();
+    await setLineDone(team.dentist, plan.id, lines[0]!.id, true);
+    const second = await createNewVersion(team.dentist, plan.id);
+    await refuses(createNewVersion(team.dentist, plan.id), "plan_has_draft");
+    const copy = (await getPlan(team.dentist, plan.id, 2)).version.alternatives[0]!.phases[0]!;
+    await removeLine(team.dentist, plan.id, copy.lines[1]!.id);
+    expect((await getPlan(team.dentist, plan.id, 1)).version.alternatives[0]!.totals.patientCents).toBe(
+      128_000,
+    );
+    await presentPlan(team.coordinator, plan.id, {});
+    expect((await load()).plan).toMatchObject({ stage: "in_treatment", acceptedCents: 128_000 });
+    await acceptPlan(team.coordinator, plan.id, {
+      alternativeId: (await getPlan(team.dentist, plan.id, 2)).version.alternatives[0]!.id,
+      lineIds: copy.lines[0]!.id,
+      evidence: "email_reply",
+      channel: "email",
+      signerName: "Plan Patient",
+    });
+    const detail = await load();
+    expect(detail.plan).toMatchObject({ stage: "in_treatment", acceptedCents: 120_000 });
+    expect(detail.version.id).toBe(second.id);
+    expect(detail.doneCents).toBe(120_000);
+  });
+});
+
+describe("treatment and money", () => {
+  it("starts with the first line done, sets the recall and finishes when everything is done", async () => {
+    const { plan, lines, accept, load } = await presented();
+    await accept();
+    await refuses(movePlan(team.coordinator, plan.id, { stage: "finished" }), "move_not_allowed");
+    await refuses(setLineDone(team.receptionist, plan.id, lines[0]!.id, true), "forbidden");
+    await setLineDone(team.dentist, plan.id, lines[0]!.id, true);
+    expect((await load()).plan.stage).toBe("in_treatment");
+    await refuses(movePlan(team.coordinator, plan.id, { stage: "finished" }), "plan_lines_pending");
+    await setLineDone(team.dentist, plan.id, lines[1]!.id, true);
+    await movePlan(team.coordinator, plan.id, { stage: "finished" });
+    expect((await load()).plan.stage).toBe("finished");
+    await refuses(setLineDone(team.dentist, plan.id, lines[1]!.id, false), "plan_locked");
+  });
+
+  it("creates the next recall when a hygiene act is done", async () => {
+    const d = await draft();
+    await d.line("cleaning");
+    await presentPlan(team.coordinator, d.plan.id, {});
+    const alternative = (await d.load()).version.alternatives[0]!;
+    const lineId = alternative.phases[0]!.lines[0]!.id;
+    await acceptPlan(team.coordinator, d.plan.id, {
+      alternativeId: alternative.id,
+      lineIds: lineId,
+      evidence: "deposit_paid",
+      channel: "in_person",
+      signerName: "P",
+    });
+    await setLineDone(team.hygienist, d.plan.id, lineId, true);
+    const [recall] = await db
+      .select()
+      .from(t.recallSchedules)
+      .where(eq(t.recallSchedules.patientId, d.patient.id));
+    expect(recall).toMatchObject({ type: "hygiene", dueOn: "2026-07-14", lastVisitOn: "2026-01-14" });
+  });
+
+  it("ties the payment schedule to the accepted amount", async () => {
+    const { plan, accept, load, version } = await presented();
+    await refuses(
+      saveSchedule(team.coordinator, plan.id, {
+        items: [{ label: "All", amount: 128_000, dueOn: "2026-02-01" }],
+      }),
+      "plan_not_presented",
+    );
+    await accept();
+    await refuses(
+      saveSchedule(team.coordinator, plan.id, {
+        items: [{ label: "Part", amount: 100, dueOn: "2026-02-01" }],
+      }),
+      "schedule_mismatch",
+    );
+    await schedulePerPhase(team.coordinator, plan.id);
+    expect((await load()).schedule).toMatchObject([
+      { amountCents: 128_000, dueOn: "2026-01-14", phaseId: version.alternatives[0]!.phases[0]!.id },
+    ]);
+  });
+
+  it("refuses cash of 1,000 € or more for one plan, even in parts", async () => {
+    const { plan, accept, load } = await presented();
+    await accept();
+    const cash = (amount: string) =>
+      recordPayment(team.receptionist, plan.id, { method: "cash", amount, receivedOn: "2026-01-14" });
+    await refuses(cash("1000"), "cash_limit");
+    await cash("600");
+    await refuses(cash("400"), "cash_limit");
+    await recordPayment(team.receptionist, plan.id, {
+      method: "card",
+      amount: "400",
+      receivedOn: "2026-01-14",
+    });
+    expect((await load()).paidCents).toBe(100_000);
+    await refuses(
+      recordPayment(team.hygienist, plan.id, { method: "card", amount: "1", receivedOn: "2026-01-14" }),
+      "forbidden",
+    );
+  });
+
+  it("moves with the financing request", async () => {
+    const { plan, accept, load } = await presented();
+    await accept();
+    await addFinancing(team.coordinator, plan.id, {
+      lender: "Banco Ejemplo",
+      amount: "1280",
+      termMonths: 12,
+      clinicFee: "4,5",
+    });
+    const detail = await load();
+    expect(detail.plan.stage).toBe("financing_pending");
+    expect(detail.financing[0]).toMatchObject({ clinicFeeBps: 450, linkedCredit: true });
+    await setFinancingStatus(team.coordinator, plan.id, detail.financing[0]!.id, "approved");
+    expect((await load()).plan.stage).toBe("accepted");
+  });
+
+  it("does not send money to people who may not see it", async () => {
+    const { plan, accept } = await presented();
+    await accept();
+    await recordPayment(team.receptionist, plan.id, {
+      method: "card",
+      amount: "100",
+      receivedOn: "2026-01-14",
+    });
+    expect(await getPlan(team.hygienist, plan.id)).toMatchObject({ payments: [], paidCents: 0 });
+    await refuses(planBoard(team.hygienist, {}), "forbidden");
+  });
+});
+
+describe("the plan board", () => {
+  it("counts and adds every card of a stage and filters by value band", async () => {
+    const other = await makeTeam(db);
+    const prices = await makeCatalogue(db, other.clinic);
+    for (const tooth of [11, 12]) {
+      const patient = await createPatient(other.receptionist, {
+        firstName: "Board",
+        lastName: String(tooth),
+        source: "referral",
+      });
+      const plan = await createPlan(other.dentist, {
+        patientId: patient.id,
+        title: "x",
+        dentistId: other.dentist.actor.userId!,
+      });
+      const phaseId = (await getPlan(other.dentist, plan.id)).version.alternatives[0]!.phases[0]!.id;
+      await savePhase(other.dentist, plan.id, {
+        alternativeId: (await getPlan(other.dentist, plan.id)).version.alternatives[0]!.id,
+        name: "Second",
+      });
+      await saveLine(other.dentist, plan.id, null, {
+        phaseId,
+        procedureId: tooth === 11 ? prices.implant.id : prices.whitening.id,
+        priceListId: prices.list.id,
+        tooth: tooth === 11 ? 11 : null,
+      });
+    }
+    const drafts = async (filters: Parameters<typeof planBoard>[1]) =>
+      (await planBoard(at(other.coordinator, "2026-01-20T10:00:00Z"), filters)).find(
+        (c) => c.stage === "draft",
+      )!;
+    expect(await drafts({})).toMatchObject({ count: 2, cents: 150_000 });
+    expect((await drafts({ band: "from_300" })).count).toBe(2);
+    expect((await drafts({ band: "over_5000" })).count).toBe(0);
+    expect((await drafts({ source: "walk_in" })).count).toBe(0);
+  });
+});
