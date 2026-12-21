@@ -165,7 +165,7 @@ export default async function PatientPage({ params, searchParams }: PageProps<"/
           active: tab === name,
         }))}
       />
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0">
           {tab === "history" ? <History ctx={ctx} id={id} page={pageSchema.parse(search.page)} /> : null}
           {tab === "plans" ? <Plans ctx={ctx} id={id} /> : null}

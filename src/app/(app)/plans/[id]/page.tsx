@@ -176,7 +176,7 @@ export default async function PlanPage({ params, searchParams }: PageProps<"/pla
           }))}
         />
       ) : null}
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-5">
           <Panel>
             <div className="mb-5 flex flex-wrap items-center gap-2">

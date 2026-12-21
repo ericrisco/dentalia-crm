@@ -539,7 +539,10 @@ function ScheduleRows({
   return (
     <div className="space-y-3">
       {rows.map((row, index) => (
-        <div key={row.key} className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_140px_170px_44px]">
+        <div
+          key={row.key}
+          className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_140px_170px_44px]"
+        >
           <TextField name="label" label={t("concept")} defaultValue={row.label} maxLength={80} />
           <TextField
             name="amount"

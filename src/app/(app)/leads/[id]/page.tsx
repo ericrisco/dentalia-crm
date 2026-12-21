@@ -113,7 +113,7 @@ export default async function LeadPage({ params, searchParams }: PageProps<"/lea
           </Notice>
         </div>
       ) : null}
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-5">
           {lead.message ? (
             <Panel title={t("message")} description={t("untrusted")}>

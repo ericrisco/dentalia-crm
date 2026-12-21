@@ -253,7 +253,7 @@ export function ProcedureDialog({ procedure }: { procedure?: ProcedureValues }) 
             defaultValue={procedure?.recallMonths ?? ""}
           />
         </FormGrid>
-        <div className="grid sm:grid-cols-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3">
           <CheckboxField
             name="hygienistAllowed"
             label={t("hygienistAllowed")}

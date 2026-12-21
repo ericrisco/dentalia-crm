@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, ilike, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { RECALL_TYPES, SPECIALTIES, UNITS, VAT_REGIMES } from "@/lib/domain";
 import { today } from "@/lib/time";
@@ -119,7 +119,7 @@ export async function listPriceLists(ctx: Ctx) {
     .from(t.priceLists)
     .leftJoin(t.insurers, eq(t.insurers.id, t.priceLists.insurerId))
     .where(eq(t.priceLists.clinicId, ctx.clinic.id))
-    .orderBy(asc(t.insurers.name), asc(t.priceLists.name));
+    .orderBy(sql`${t.insurers.name} nulls first`, asc(t.priceLists.name));
 }
 
 const priceListInput = z
@@ -252,7 +252,7 @@ export async function usablePriceLists(ctx: Ctx, insurerId: string | null) {
           : isNull(t.priceLists.insurerId),
       ),
     )
-    .orderBy(asc(t.priceLists.insurerId), asc(t.priceLists.name));
+    .orderBy(sql`${t.priceLists.insurerId} nulls first`, asc(t.priceLists.name));
 }
 
 /** Prices of several lists at once, as `{ listId: { procedureId: cents } }`, for the quote editor. */

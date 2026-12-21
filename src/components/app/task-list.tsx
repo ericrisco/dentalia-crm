@@ -40,7 +40,7 @@ export function TaskList({
             ) : (
               <span className="size-2 shrink-0" />
             )}
-            <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 pt-1.5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_170px]">
+            <div className="grid grid-cols-1 min-w-0 flex-1 gap-x-6 gap-y-1 pt-1.5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_170px]">
               <div className="min-w-0">
                 <p className="font-medium">{task.title}</p>
                 <p className="text-sm text-muted">

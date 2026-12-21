@@ -193,8 +193,10 @@ export function BookingForm({
         <Notice role="status">{t("lateFirstVisit", { days: wait, max: firstVisitMaxDays })}</Notice>
       ) : null}
       {slots.length > 0 ? (
-        <div>
-          <p className="mb-1.5 text-sm text-muted">{t("nextFree")}</p>
+        <div role="group" aria-labelledby="next-free">
+          <p id="next-free" className="mb-1.5 text-sm text-muted">
+            {t("nextFree")}
+          </p>
           <div className="flex flex-wrap gap-2">
             {slots.map((slot) => (
               <Button

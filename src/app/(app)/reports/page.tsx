@@ -187,7 +187,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         </FilterBar>
       </div>
       <div className="space-y-5">
-        <dl className="grid overflow-hidden rounded-card border border-border sm:grid-cols-2 xl:grid-cols-3">
+        <dl className="grid grid-cols-1 overflow-hidden rounded-card border border-border sm:grid-cols-2 xl:grid-cols-3">
           {tiles.map((tile) => (
             <div key={tile.key} className="-mt-px -ml-px border-t border-l border-border px-5 py-4">
               <dt>
@@ -223,7 +223,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             </div>
           ))}
         </dl>
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <Panel title={t("byMonth")} description={t("byMonthHint")}>
             <AcceptanceChart
               data={months}
@@ -299,7 +299,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             </tbody>
           </Table>
         </Panel>
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
           <Panel flush title={t("byBand")} description={t("byBandHint")}>
             <AcceptanceTable
               first={t("quoteSize")}
@@ -361,7 +361,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             />
           </Panel>
         </div>
-        <dl className="grid overflow-hidden rounded-card border border-border sm:grid-cols-2 xl:grid-cols-4">
+        <dl className="grid grid-cols-1 overflow-hidden rounded-card border border-border sm:grid-cols-2 xl:grid-cols-4">
           {[
             { key: "produced" as const, value: format.money(now.producedCents) },
             { key: "collected" as const, value: format.money(now.collectedCents) },

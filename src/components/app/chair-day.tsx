@@ -44,7 +44,7 @@ export async function ChairDay({
   const nowAt = now ? minutesOf(timeOf(now, timezone)) : null;
   return (
     <div className="hidden px-5 pb-5 md:block">
-      <div className="grid grid-cols-[150px_minmax(0,1fr)] gap-x-3">
+      <div className="grid grid-cols-[190px_minmax(0,1fr)] gap-x-3">
         <div />
         <div className="relative h-7 text-sm text-muted">
           {hours
@@ -93,7 +93,7 @@ export async function ChairDay({
                       title={label}
                       aria-label={label}
                       className={cn(
-                        "absolute top-1.5 bottom-1.5 flex items-center overflow-hidden rounded-control px-2 text-sm whitespace-nowrap hover:ring-2 hover:ring-accent",
+                        "absolute top-1.5 bottom-1.5 flex items-center overflow-hidden rounded-control px-1.5 text-sm whitespace-nowrap hover:ring-2 hover:ring-accent",
                         TONES[item.appointment.status],
                       )}
                       style={{
@@ -101,7 +101,12 @@ export async function ChairDay({
                         width: `calc(${(minutes / (end - start)) * 100}% - 2px)`,
                       }}
                     >
-                      <span className="truncate">{name.split(" ").slice(0, 2).join(" ")}</span>
+                      <span className="truncate">
+                        {name
+                          .split(" ")
+                          .slice(0, minutes >= 60 ? 2 : 1)
+                          .join(" ")}
+                      </span>
                     </Link>
                   );
                 })}

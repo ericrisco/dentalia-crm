@@ -63,7 +63,7 @@ export default async function FollowUpPage() {
               success={c("saved")}
               className="space-y-0 border-t border-rule pt-2"
             >
-              <div className="grid sm:grid-cols-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2">
                 <CheckboxField name="isActive" label={t("cadenceActive")} defaultChecked={cadence.isActive} />
                 <CheckboxField
                   name="skipWeekends"

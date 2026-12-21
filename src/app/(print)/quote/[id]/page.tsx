@@ -102,7 +102,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
             ) : null}
           </div>
         </header>
-        <dl className="grid gap-4 py-6 sm:grid-cols-3">
+        <dl className="grid grid-cols-1 gap-4 py-6 sm:grid-cols-3">
           <div>
             <dt className="text-sm text-muted">{t("patient")}</dt>
             <dd className="font-medium">{fullName(patient)}</dd>
@@ -235,7 +235,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
           <p>{t("rights")}</p>
           <p>{t("notInvoice")}</p>
         </section>
-        <section className="mt-10 grid gap-10 break-inside-avoid sm:grid-cols-2">
+        <section className="mt-10 grid grid-cols-1 gap-10 break-inside-avoid sm:grid-cols-2">
           {[t("signaturePatient"), t("signatureClinic")].map((label) => (
             <div key={label}>
               <div className="h-20 border-b border-control" />

@@ -240,7 +240,7 @@ function LineRow({
       ) : null}
       <span
         className={cn(
-          "inline-flex h-8 min-w-14 shrink-0 items-center justify-center rounded-control px-2 text-sm",
+          "inline-flex min-h-8 w-20 shrink-0 items-center justify-center rounded-control px-2 py-1 text-center text-sm leading-tight sm:w-28",
           line.tooth !== null ? "bg-accent-soft font-medium" : "bg-raised text-muted",
           line.tooth === null && "max-w-28 text-center leading-tight",
         )}

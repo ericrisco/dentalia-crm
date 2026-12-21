@@ -108,7 +108,7 @@ function useEventText(format: Formatters) {
       case "lead.created":
         return t("leadCreated", { source: label("leadSource", p.source) });
       case "lead.stage_changed":
-        return t("leadStage", { stage: label("leadStage", p.to).toLowerCase() }) + reason("leadLostReason");
+        return t("leadStage", { stage: label("leadStage", p.to) }) + reason("leadLostReason");
       case "contact.logged":
         return (
           t("contact", {
@@ -131,9 +131,7 @@ function useEventText(format: Formatters) {
       case "plan.version_created":
         return t("planVersion", { ref, version: Number(p.version) });
       case "plan.stage_changed":
-        return (
-          t("planStage", { ref, stage: label("planStage", p.to).toLowerCase() }) + reason("planLostReason")
-        );
+        return t("planStage", { ref, stage: label("planStage", p.to) }) + reason("planLostReason");
       case "quote.presented":
         return t("quotePresented", { ref, version: Number(p.version), amount: money(p.totalCents) });
       case "quote.accepted":

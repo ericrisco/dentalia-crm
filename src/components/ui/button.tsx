@@ -25,8 +25,8 @@ type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonVariants
 export function Button({ className, variant, size, asChild, type = "button", ...props }: ButtonProps) {
   const classes = cn(buttonVariants({ variant, size }), className);
   return asChild ? (
-    <Slot.Root className={classes} {...props} />
+    <Slot.Root data-variant={variant} className={classes} {...props} />
   ) : (
-    <button type={type} className={classes} {...props} />
+    <button type={type} data-variant={variant} className={classes} {...props} />
   );
 }

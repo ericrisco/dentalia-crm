@@ -20,12 +20,16 @@ export function PageHeader({
       <div className="min-w-0">
         {back ? <div className="mb-1 text-sm">{back}</div> : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="first-letter:uppercase text-2xl font-semibold tracking-tight">{title}</h1>
           {badge}
         </div>
         {subtitle ? <p className="mt-1 text-muted">{subtitle}</p> : null}
       </div>
-      {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
+      {children ? (
+        <div className="flex flex-wrap items-center gap-2 max-sm:*:data-[variant=primary]:order-first">
+          {children}
+        </div>
+      ) : null}
     </header>
   );
 }
@@ -48,17 +52,12 @@ export function Panel({
   return (
     <section className={cn("rounded-card border border-border bg-surface", className)}>
       {title ? (
-        <div
-          className={cn(
-            "flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 pt-4",
-            flush && "pb-3",
-          )}
-        >
+        <div className={cn("flex items-start justify-between gap-x-4 px-5 pt-4", flush && "pb-3")}>
           <div className="min-w-0">
             <h2 className="text-lg font-semibold">{title}</h2>
             {description ? <p className="text-sm text-muted">{description}</p> : null}
           </div>
-          {actions}
+          {actions ? <div className="-my-1 -mr-2 flex shrink-0 items-center gap-2">{actions}</div> : null}
         </div>
       ) : null}
       <div className={flush ? "" : "px-5 pt-3 pb-5"}>{children}</div>

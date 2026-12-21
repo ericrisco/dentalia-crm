@@ -128,7 +128,7 @@ export default async function VisitPage({ params }: PageProps<"/agenda/[id]">) {
           </Notice>
         </div>
       ) : null}
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <Panel title={t("details")}>
           <Facts items={facts} />
         </Panel>

@@ -325,7 +325,7 @@ export function CheckboxGroup({
           {hint}
         </p>
       ) : null}
-      <div className="grid gap-x-6 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
         {options.map((option) => (
           <label
             key={option.value}
@@ -357,7 +357,7 @@ export function CheckboxGroup({
 }
 
 export const FormGrid = ({ children }: { children: ReactNode }) => (
-  <div className="grid gap-4 sm:grid-cols-2">{children}</div>
+  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
 );
 export const FormFooter = ({ children }: { children: ReactNode }) => (
   <div className="flex flex-wrap items-center gap-2 pt-2">{children}</div>

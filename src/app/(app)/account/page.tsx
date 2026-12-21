@@ -22,7 +22,7 @@ export default async function AccountPage() {
   return (
     <>
       <PageHeader title={nav("account")} />
-      <div className="grid max-w-4xl items-start gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 max-w-4xl items-start gap-5 lg:grid-cols-2">
         <Panel title={ctx.actor.name}>
           <Facts
             items={[

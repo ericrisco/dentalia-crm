@@ -103,7 +103,7 @@ export default async function DraftsPage({ searchParams }: PageProps<"/drafts">)
           {t("emptyBody")}
         </EmptyState>
       ) : (
-        <ul className="grid items-start gap-5 xl:grid-cols-2">
+        <ul className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
           {drafts.map((row) => {
             const { draft, lead, patient, plan } = row;
             const about =

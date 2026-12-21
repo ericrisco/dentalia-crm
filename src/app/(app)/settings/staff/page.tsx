@@ -86,8 +86,10 @@ export default async function StaffPage() {
                         : t("neverLoggedIn")}
                     </p>
                   </div>
-                  {self || locked ? null : (
-                    <div className="flex">
+                  {self || locked ? (
+                    <div className="hidden sm:block sm:w-56" />
+                  ) : (
+                    <div className="flex sm:w-56 sm:justify-end">
                       <RolesDialog user={user} isOwner={isOwner} />
                       {user.isActive ? (
                         <DeactivateDialog user={user} />

@@ -154,7 +154,7 @@ export default async function RecallPage({ searchParams }: PageProps<"/recall">)
             {rows.map(({ key, patient, middle, state, action }) => (
               <li
                 key={key}
-                className="grid items-center gap-x-5 gap-y-2 px-5 py-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+                className="grid grid-cols-1 items-center gap-x-5 gap-y-2 px-5 py-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.9fr)_300px]"
               >
                 <div className="min-w-0">
                   <Link

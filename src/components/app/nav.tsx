@@ -190,7 +190,7 @@ export function Shell({ children, ...nav }: NavProps & { children: ReactNode }) 
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      <div className="min-w-0 bg-surface lg:my-2 lg:mr-2 lg:rounded-sheet lg:border lg:border-border">
+      <div className="min-h-[calc(100dvh-3.5rem)] min-w-0 bg-surface lg:my-2 lg:min-h-0 lg:mr-2 lg:rounded-sheet lg:border lg:border-border">
         <main
           id="content"
           tabIndex={-1}

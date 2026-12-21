@@ -7,7 +7,7 @@ import { ToothArch } from "@/components/app/tooth-arch";
 export default async function AuthLayout({ children }: { children: ReactNode }) {
   const t = await getTranslations("auth");
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div className="grid grid-cols-1 min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="flex flex-col bg-surface px-6 py-8 sm:px-12">
         <div className="flex items-center gap-3 text-lg font-semibold">
           <Logo /> Dentalia CRM

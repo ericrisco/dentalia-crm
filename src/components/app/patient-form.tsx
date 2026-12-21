@@ -42,7 +42,7 @@ export interface PatientFormValues {
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="grid gap-x-10 gap-y-4 border-t border-border py-7 first:border-0 first:pt-0 lg:grid-cols-[240px_minmax(0,1fr)]">
+    <section className="grid grid-cols-1 gap-x-10 gap-y-4 border-t border-border py-7 first:border-0 first:pt-0 lg:grid-cols-[240px_minmax(0,1fr)]">
       <div>
         <h2 className="text-lg font-semibold">{title}</h2>
         {hint ? <p className="mt-1 text-sm text-muted">{hint}</p> : null}

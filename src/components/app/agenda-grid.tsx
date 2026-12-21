@@ -68,7 +68,7 @@ export function AgendaGrid({
         tabIndex={0}
       >
         <div
-          className="grid"
+          className="grid grid-cols-1"
           style={{ gridTemplateColumns: `64px repeat(${columns.length}, minmax(170px, 1fr))` }}
         >
           <div className="border-b border-border" />
@@ -151,7 +151,7 @@ export function AgendaGrid({
                     <span className="block truncate font-medium">
                       {format.time(item.appointment.startsAt)} {visitName(item)}
                     </span>
-                    {minutes >= 30 ? <span className="block truncate text-muted">{reason(item)}</span> : null}
+                    {minutes > 30 ? <span className="block truncate text-muted">{reason(item)}</span> : null}
                     {minutes >= 60 ? (
                       <span className="block truncate text-muted">
                         {column.chairId ? item.professional.name : item.chair.name}
