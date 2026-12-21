@@ -25,6 +25,8 @@ export default async function EditPatientPage({ params }: PageProps<"/patients/[
   ]);
   const link = (person: { id: string; firstName: string; lastName: string } | null) =>
     person ? { id: person.id, name: fullName(person) } : null;
+  // The form gets what it edits and nothing else: whatever is passed here reaches the browser.
+  const { clinicId: _c, nationalIdHash: _h, phoneNormalized: _p, createdBy: _b, ...values } = patient;
   return (
     <>
       <PageHeader
@@ -33,7 +35,7 @@ export default async function EditPatientPage({ params }: PageProps<"/patients/[
       />
       <PatientForm
         action={updatePatientAction.bind(null, id)}
-        values={{ ...patient, referrer: link(patient.referrer), guarantor: link(patient.guarantor) }}
+        values={{ ...values, referrer: link(patient.referrer), guarantor: link(patient.guarantor) }}
         insurers={insurers.map((row) => ({ id: row.id, label: `${row.name} · ${row.planName}` }))}
         submit={c("save")}
       />

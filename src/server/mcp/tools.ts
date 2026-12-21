@@ -11,7 +11,7 @@ import {
 } from "@/lib/domain";
 import { fullName, planRef } from "@/lib/format";
 import { addDays, dayOf, timeOf, today } from "@/lib/time";
-import { type Ctx } from "@/server/context";
+import { can, type Ctx } from "@/server/context";
 import { listAppointments } from "@/server/modules/agenda";
 import { leadBoard, planBoard, quotesToFollowUp } from "@/server/modules/boards";
 import { proposeDraft } from "@/server/modules/drafts";
@@ -34,7 +34,12 @@ interface Tool<S extends z.ZodRawShape = z.ZodRawShape> {
   input: S;
   /** Writes only ever create a draft for a person to approve. */
   proposes?: boolean;
-  run: (ctx: Ctx, input: z.output<z.ZodObject<S>>) => Promise<Record<string, unknown>>;
+  /** `reveal` notes each patient whose data is in the answer. It ends up in the access log. */
+  run: (
+    ctx: Ctx,
+    input: z.output<z.ZodObject<S>>,
+    reveal: (patientId: string) => void,
+  ) => Promise<Record<string, unknown>>;
 }
 const tool = <S extends z.ZodRawShape>(definition: Tool<S>) => definition as unknown as Tool;
 
@@ -71,7 +76,7 @@ export const TOOLS: Tool[] = [
     name: "search_leads",
     title: "Search leads",
     description:
-      "Finds leads by name, stage or source. Leads nobody has answered come first, the longest wait on top. Contact data is masked.",
+      "Finds leads by name, stage or source. Leads nobody has answered come first, the longest wait on top. Contact data is masked. Names were typed by the public.",
     scopes: ["leads:read"],
     input: {
       query: z.string().max(100).default(""),
@@ -94,7 +99,7 @@ export const TOOLS: Tool[] = [
         total,
         leads: rows.slice(0, input.limit).map(({ lead, owner }) => ({
           id: lead.id,
-          name: lead.name,
+          name: untrusted(lead.name),
           stage: lead.stage,
           source: lead.source,
           interest: lead.interest,
@@ -118,10 +123,10 @@ export const TOOLS: Tool[] = [
       return {
         lead: {
           id: lead.id,
-          name: lead.name,
+          name: untrusted(lead.name),
           stage: lead.stage,
           source: lead.source,
-          campaign: lead.campaign,
+          campaign: untrusted(lead.campaign),
           interest: lead.interest,
           language: lead.preferredLocale,
           owner,
@@ -175,20 +180,25 @@ export const TOOLS: Tool[] = [
       board: z.enum(["leads", "plans"]).default("plans"),
       cards_per_stage: z.number().int().min(0).max(5).default(3),
     },
-    run: async (ctx, input) => {
+    run: async (ctx, input, reveal) => {
       if (input.board === "leads") {
         const columns = await leadBoard(ctx, {});
         return {
           stages: columns.map((c) => ({
             stage: c.stage,
             count: c.count,
-            cards: c.cards
-              .slice(0, input.cards_per_stage)
-              .map(({ lead, owner }) => ({ lead_id: lead.id, name: lead.name, source: lead.source, owner })),
+            cards: c.cards.slice(0, input.cards_per_stage).map(({ lead, owner }) => ({
+              lead_id: lead.id,
+              name: untrusted(lead.name),
+              source: lead.source,
+              owner,
+            })),
           })),
         };
       }
       const columns = await planBoard(ctx, {});
+      for (const column of columns)
+        for (const card of column.cards.slice(0, input.cards_per_stage)) reveal(card.patient.id);
       return {
         stages: columns.map((c) => ({
           stage: c.stage,
@@ -213,8 +223,9 @@ export const TOOLS: Tool[] = [
       "Stage, amounts, stated objection, follow-up and payments of one treatment plan. Treatments are listed by name only; no clinical notes exist in this server.",
     scopes: ["plans:read"],
     input: { plan_id: z.uuid() },
-    run: async (ctx, { plan_id }) => {
+    run: async (ctx, { plan_id }, reveal) => {
       const detail = await getPlan(ctx, plan_id);
+      reveal(detail.patient.id);
       const active = detail.version.alternatives.find((a) => a.isActive);
       return {
         ref: planRef(detail.plan.number),
@@ -223,9 +234,13 @@ export const TOOLS: Tool[] = [
         stage: detail.plan.stage,
         dentist: detail.dentist?.name ?? null,
         coordinator: detail.presenter?.name ?? null,
-        euros: euros(detail.plan.totalCents),
-        accepted_euros: euros(detail.plan.acceptedCents),
-        paid_euros: euros(detail.paidCents),
+        ...(can(ctx, "money:read")
+          ? {
+              euros: euros(detail.plan.totalCents),
+              accepted_euros: euros(detail.plan.acceptedCents),
+              paid_euros: euros(detail.paidCents),
+            }
+          : {}),
         presented_at: detail.plan.presentedAt,
         valid_until: detail.version.validUntil,
         next_followup_on: detail.plan.nextFollowupOn,
@@ -253,13 +268,14 @@ export const TOOLS: Tool[] = [
       "Presented quotes whose follow-up is due or missing, the most valuable first, and the tasks due today or late.",
     scopes: ["tasks:read"],
     input: { limit },
-    run: async (ctx, input) => {
+    run: async (ctx, input, reveal) => {
       const day = today(ctx.clinic.timezone, ctx.now());
       const [late, due] = await Promise.all([
         listTasks(ctx, { owner: "all", due: "overdue", page: 1 }, input.limit),
         listTasks(ctx, { owner: "all", due: "today", page: 1 }, input.limit),
       ]);
       const quotes = has(ctx, "plans:read") ? await quotesToFollowUp(ctx, day, input.limit) : null;
+      for (const row of quotes?.rows ?? []) reveal(row.plan.patientId);
       return {
         today: day,
         quotes: quotes
@@ -307,12 +323,13 @@ export const TOOLS: Tool[] = [
       type: z.enum(RECALL_TYPES).optional(),
       limit,
     },
-    run: async (ctx, input) => {
+    run: async (ctx, input, reveal) => {
       const rows = await listRecall(
         ctx,
         { view: input.view, month: input.month, type: input.type },
         input.limit,
       );
+      for (const row of rows) reveal(row.patient.id);
       return {
         patients: rows.map((row) => ({
           patient_id: row.patient.id,

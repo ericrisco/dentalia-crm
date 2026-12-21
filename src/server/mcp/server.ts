@@ -1,11 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { auditRead, type Ctx, type RequestInfo } from "@/server/context";
+import { auditRead, type Ctx, type RequestInfo, write } from "@/server/context";
 import { type Database } from "@/server/db";
 import { AppError } from "@/server/errors";
 import { authenticateToken } from "@/server/modules/tokens";
 import { consume, type Limit } from "@/server/rate-limit";
+import { readBody } from "@/server/read-body";
 import { ToolInputError, TOOLS } from "./tools";
 
 const CALLS: Limit = { name: "mcp:token", max: 60, windowSeconds: 60 };
@@ -44,8 +45,13 @@ function buildServer(ctx: Ctx): McpServer {
         }
         try {
           if (tool.proposes) await consume(ctx.db, PROPOSALS, ctx.actor.token!.id, ctx.now());
-          const result = await tool.run(ctx, input);
-          await auditRead(ctx, { action: "mcp.tool_called", ...entry });
+          const patients = new Set<string>();
+          const result = await tool.run(ctx, input, (id) => void patients.add(id));
+          // One row per patient, so that each one's access report shows the agent.
+          await write(ctx, async (w) => {
+            for (const patientId of patients.size ? patients : [null])
+              w.audit({ action: "mcp.tool_called", ...entry, patientId });
+          });
           return {
             content: [{ type: "text" as const, text: JSON.stringify(result) }],
             structuredContent: JSON.parse(JSON.stringify(result)) as Record<string, unknown>,
@@ -110,8 +116,8 @@ export async function handleMcp(
     return slowDown(error);
   }
 
-  const body = await request.text();
-  if (body.length > MAX_BODY_BYTES) return json(413, { error: "too_large" });
+  const body = await readBody(request, MAX_BODY_BYTES);
+  if (body === null) return json(413, { error: "too_large" });
   let parsedBody: unknown;
   try {
     parsedBody = JSON.parse(body);

@@ -21,7 +21,7 @@ import { rolesOf } from "../auth/sessions";
 import { cancelCadence, startCadence } from "./cadences";
 import { findProcedure, usablePriceLists } from "./catalogue";
 import { findPatient } from "./patients";
-import { ownPlan } from "./scope";
+import { hideMoney, ownPlan } from "./scope";
 
 type Plan = typeof t.treatmentPlans.$inferSelect;
 type Version = typeof t.planVersions.$inferSelect;
@@ -151,7 +151,10 @@ export async function getPlan(ctx: Ctx, id: string, versionNumber?: number) {
     ]);
   if (!can(ctx, "money:read")) {
     const hidden = { schedule: [], payments: [], financing: [], paidCents: 0, doneCents: 0 };
-    return { plan, versions, version, patient, dentist, presenter, acceptances, ...hidden };
+    return hideMoney(ctx, {
+      ...{ plan, versions, version, patient, dentist, presenter, acceptances },
+      ...hidden,
+    });
   }
   const paidCents = payments.reduce((s, p) => s + p.amountCents, 0);
   return {
@@ -192,7 +195,7 @@ async function workDone(ctx: Ctx, planId: string): Promise<number> {
 export async function patientPlans(ctx: Ctx, patientId: string) {
   authorize(ctx, "plans:read");
   await findPatient(ctx, patientId);
-  return ctx.db
+  const rows = await ctx.db
     .select({ plan: t.treatmentPlans, dentist: t.users.name })
     .from(t.treatmentPlans)
     .innerJoin(t.users, eq(t.users.id, t.treatmentPlans.dentistId))
@@ -204,6 +207,7 @@ export async function patientPlans(ctx: Ctx, patientId: string) {
       ),
     )
     .orderBy(desc(t.treatmentPlans.createdAt));
+  return hideMoney(ctx, rows);
 }
 
 // ───────────────────────────────────────────────────────────── drafting

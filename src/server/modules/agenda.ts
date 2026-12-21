@@ -28,7 +28,7 @@ import { findProcedure } from "./catalogue";
 import { findLead, setLeadStage } from "./leads";
 import { findPatient } from "./patients";
 import { findPlan, startTreatment } from "./plans";
-import { ownAppointment } from "./scope";
+import { hideMoney, ownAppointment, ownPlan } from "./scope";
 
 type Appointment = typeof t.appointments.$inferSelect;
 export const LIVE_STATUSES: AppointmentStatus[] = ["booked", "confirmed", "attended"];
@@ -392,7 +392,7 @@ export async function findSlots(
   const { timezone, opensAt, closesAt } = ctx.clinic;
   const slots: { day: string; time: string }[] = [];
   const now = ctx.now();
-  for (let offset = 0; offset < (input.days ?? 5) && slots.length < 6; offset++) {
+  for (let offset = 0; offset < Math.min(input.days ?? 5, 31) && slots.length < 6; offset++) {
     const day = addDays(input.from, offset);
     const { start, end } = dayRange(day, timezone);
     const busy = await ctx.db
@@ -434,6 +434,7 @@ export async function acceptedWithoutVisit(ctx: Ctx, limit = 6) {
     .where(
       and(
         eq(t.treatmentPlans.clinicId, ctx.clinic.id),
+        ownPlan(ctx),
         inArray(t.treatmentPlans.stage, ["accepted", "financing_pending", "in_treatment"]),
         ne(t.patients.status, "archived"),
         sql`not exists (select 1 from appointments a where a.patient_id = ${t.patients.id} and a.status in ('booked', 'confirmed') and a.starts_at > ${ctx.now()})`,
@@ -441,5 +442,5 @@ export async function acceptedWithoutVisit(ctx: Ctx, limit = 6) {
     )
     .orderBy(asc(t.treatmentPlans.acceptedAt))
     .limit(limit);
-  return { rows, total: rows[0]?.total ?? 0 };
+  return { rows: hideMoney(ctx, rows), total: rows[0]?.total ?? 0 };
 }

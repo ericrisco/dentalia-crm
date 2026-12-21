@@ -56,13 +56,15 @@ const lateBefore = (ctx: Ctx) => new Date(ctx.now().getTime() - ctx.clinic.leadS
 const waiting = and(eq(t.leads.stage, "new"), isNull(t.leads.firstResponseAt));
 
 export function leadWhere(ctx: Ctx, filters: Omit<LeadFilters, "page" | "stage">) {
-  const phone = filters.q.replace(/\D/g, "");
+  // An agent that gets masked contact data must not be able to guess it by searching.
+  const blind = ctx.actor.type === "agent" && !ctx.actor.token?.scopes.includes("patients:read-contact");
+  const phone = blind ? "" : filters.q.replace(/\D/g, "");
   return and(
     eq(t.leads.clinicId, ctx.clinic.id),
     filters.q
       ? or(
           ilike(t.leads.name, like(filters.q)),
-          ilike(t.leads.email, like(filters.q)),
+          blind ? undefined : ilike(t.leads.email, like(filters.q)),
           phone.length >= 4 ? ilike(t.leads.phoneNormalized, like(phone)) : undefined,
         )
       : undefined,

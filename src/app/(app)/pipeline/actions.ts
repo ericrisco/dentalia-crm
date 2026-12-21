@@ -3,13 +3,16 @@
 import { getLocale } from "next-intl/server";
 import { type AcceptAlternative } from "@/components/app/plan-dialogs";
 import { requireCtx } from "@/server/auth/current";
+import { authorize } from "@/server/context";
 import { AppError } from "@/server/errors";
 import { getPlan } from "@/server/modules/plans";
 
 /** What the acceptance dialog needs, loaded only when someone drops a card on "Accepted". */
 export async function loadAcceptAction(planId: string): Promise<AcceptAlternative[] | null> {
   try {
-    const [{ version }, locale] = await Promise.all([getPlan(await requireCtx(), planId), getLocale()]);
+    const ctx = await requireCtx();
+    authorize(ctx, "money:read");
+    const [{ version }, locale] = await Promise.all([getPlan(ctx, planId), getLocale()]);
     if (version.status !== "presented") return null;
     return version.alternatives.map((alternative) => ({
       id: alternative.id,

@@ -9,7 +9,7 @@ import * as v from "@/server/validation";
 import { findLead } from "./leads";
 import { findPatient } from "./patients";
 import { findPlan } from "./plans";
-import { ownTask } from "./scope";
+import { hideMoney, ownTask } from "./scope";
 
 export const taskInput = z.object({
   title: v.text(160),
@@ -101,7 +101,9 @@ export async function listTasks(ctx: Ctx, filters: TaskFilters, limit = v.PAGE_S
       .where(scope),
   ]);
   const totals = counts ?? { today: 0, overdue: 0, week: 0, later: 0, done: 0 };
-  return { rows, counts: totals, total: totals[filters.due] };
+  const seesLeads = can(ctx, "leads:read");
+  const visible = rows.map((row) => (seesLeads ? row : { ...row, lead: null }));
+  return { rows: hideMoney(ctx, visible), counts: totals, total: totals[filters.due] };
 }
 export type TaskRow = Awaited<ReturnType<typeof listTasks>>["rows"][number];
 

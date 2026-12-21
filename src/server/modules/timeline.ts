@@ -8,6 +8,7 @@ import * as v from "@/server/validation";
 import { findLead } from "./leads";
 import { findPatient } from "./patients";
 import { findPlan } from "./plans";
+import { isScoped } from "./scope";
 
 const noteInput = z.object({
   kind: z.enum(NOTE_KINDS),
@@ -96,11 +97,14 @@ export async function timeline(ctx: Ctx, subject: { patientId: string } | { lead
   const moneyFilter = can(ctx, "money:read")
     ? sql`true`
     : sql`a.type not like 'payment.%' and a.type not like 'financing.%' and a.type not like 'quote.%'`;
+  const planFilter = isScoped(ctx)
+    ? sql`(a.plan_id is null or exists (select 1 from treatment_plans p where p.id = a.plan_id and p.dentist_id = ${ctx.actor.userId}))`
+    : sql`true`;
   const { rows } = await ctx.db.execute<TimelineItem>(sql`
     select x.id, x.source, x.type, x.payload, x.body, u.name as actor, x.via_agent as "viaAgent", x.plan_id as "planId", x.occurred_at as "occurredAt"
     from (
       select a.id, 'activity' as source, a.type, a.payload, null::text as body, a.actor_id, a.via_agent, a.plan_id, a.occurred_at
-      from activities a where a.clinic_id = ${ctx.clinic.id} and a.${column} = ${id} and ${moneyFilter}
+      from activities a where a.clinic_id = ${ctx.clinic.id} and a.${column} = ${id} and ${moneyFilter} and ${planFilter}
       union all
       select n.id, 'note', 'note.' || n.kind, jsonb_build_object('subjective', n.is_subjective), n.body, n.author_id, false, n.plan_id, n.created_at
       from notes n where n.clinic_id = ${ctx.clinic.id} and n.${column} = ${id} and ${noteFilter}

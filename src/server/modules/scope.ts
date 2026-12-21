@@ -1,5 +1,5 @@
 import { eq, or, type SQL, sql } from "drizzle-orm";
-import { type Ctx } from "@/server/context";
+import { can, type Ctx } from "@/server/context";
 import { t } from "@/server/db";
 import { seesOnlyOwnPatients } from "@/server/permissions";
 
@@ -22,3 +22,19 @@ export const ownAppointment = (ctx: Ctx) =>
   isScoped(ctx) ? eq(t.appointments.professionalId, me(ctx)) : undefined;
 export const ownTask = (ctx: Ctx) =>
   isScoped(ctx) ? or(eq(t.tasks.assigneeId, me(ctx)), eq(t.tasks.createdBy, me(ctx))) : undefined;
+
+/** The same data with every amount at zero, for the roles that see the treatment but not the money. */
+export function hideMoney<T>(ctx: Ctx, value: T): T {
+  if (can(ctx, "money:read")) return value;
+  const blank = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(blank);
+    if (item === null || typeof item !== "object" || item instanceof Date) return item;
+    return Object.fromEntries(
+      Object.entries(item).map(([key, inner]) => [
+        key,
+        /(Cents|Bps)$/.test(key) && typeof inner === "number" ? 0 : blank(inner),
+      ]),
+    );
+  };
+  return blank(value) as T;
+}

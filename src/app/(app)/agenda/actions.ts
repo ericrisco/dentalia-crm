@@ -37,7 +37,12 @@ export async function slotsAction(input: {
   )
     return [];
   try {
-    return await agenda.findSlots(ctx, { ...input, minutes: Math.round(input.minutes) });
+    return await agenda.findSlots(ctx, {
+      chairId: input.chairId,
+      professionalId: input.professionalId,
+      from: input.from,
+      minutes: Math.round(input.minutes),
+    });
   } catch (error) {
     if (error instanceof AppError) return [];
     throw error;
