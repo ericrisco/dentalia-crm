@@ -16,22 +16,9 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: dentalia
-          POSTGRES_PASSWORD: dentalia
-          POSTGRES_DB: dentalia_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U dentalia -d dentalia_test"
-          --health-interval 3s --health-timeout 3s --health-retries 20
-    env:
-      TEST_DATABASE_URL: postgres://dentalia:dentalia@localhost:5432/dentalia_test
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -40,3 +27,34 @@ jobs:
         run: scripts/verify.sh
       - name: Known vulnerabilities in production dependencies
         run: npm audit --omit=dev --audit-level=high
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium-headless-shell
+      - name: Browser journeys
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the demo with the one command of the README
+        run: docker compose up --build --detach --wait --wait-timeout 420
+      - run: curl --fail --silent --show-error http://localhost:3000/api/health
+      - if: failure()
+        run: docker compose logs --no-color --tail 100
