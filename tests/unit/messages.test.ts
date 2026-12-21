@@ -1,0 +1,58 @@
+import { type MessageFormatElement, parse, TYPE } from "@formatjs/icu-messageformat-parser";
+import { describe, expect, it } from "vitest";
+import en from "@messages/en.json";
+import es from "@messages/es-ES.json";
+
+type Tree = { [key: string]: string | Tree };
+
+function flatten(tree: Tree, prefix = ""): Map<string, string> {
+  return new Map(
+    Object.entries(tree).flatMap(([key, value]) =>
+      typeof value === "string" ? [[prefix + key, value]] : [...flatten(value, `${prefix}${key}.`)],
+    ),
+  );
+}
+
+/** Arguments of an ICU message, with their kind: `{name}`, `{count, plural, …}`. Branches are read too. */
+function placeholders(message: string): string[] {
+  const names = new Set<string>();
+  const read = (elements: MessageFormatElement[]) => {
+    for (const element of elements) {
+      if (element.type === TYPE.literal || element.type === TYPE.pound) continue;
+      names.add(`${element.value}:${TYPE[element.type]}`);
+      if ("options" in element) for (const option of Object.values(element.options)) read(option.value);
+      if ("children" in element) read(element.children);
+    }
+  };
+  read(parse(message));
+  return [...names].sort();
+}
+
+const [english, spanish] = [flatten(en), flatten(es)];
+
+/** What a program can check: structure. Whether a text reads well is for a person to say. */
+describe("messages", () => {
+  it("have the same keys in both languages", () => {
+    expect([...spanish.keys()].sort()).toEqual([...english.keys()].sort());
+  });
+
+  it("use the same placeholders in both languages", () => {
+    const different = [...english].filter(
+      ([key, text]) => String(placeholders(text)) !== String(placeholders(spanish.get(key) ?? "")),
+    );
+    expect(different.map(([key]) => key)).toEqual([]);
+  });
+
+  it("are never empty", () => {
+    const empty = [...english, ...spanish].filter(([, text]) => text.trim() === "");
+    expect(empty.map(([key]) => key)).toEqual([]);
+  });
+
+  it("the placeholder reader tells arguments from plural branches", () => {
+    expect(placeholders("{count, plural, one {# visit for {name}} other {# visits for {name}}}")).toEqual([
+      "count:plural",
+      "name:argument",
+    ]);
+    expect(placeholders("{count, plural, one {visit} other {visits}}")).toEqual(["count:plural"]);
+  });
+});
