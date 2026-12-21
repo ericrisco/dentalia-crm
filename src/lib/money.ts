@@ -46,9 +46,10 @@ export function parseAmount(input: string): Cents | null {
   return Number.isSafeInteger(cents) && cents <= 100_000_000 ? cents : null;
 }
 
-/** Cents as an input value: 123456 → "1234.56". */
-export function amountInput(cents: Cents): string {
-  return (cents / 100).toFixed(2);
+/** Cents as an input value: 123456 → "1234.56" in English and "1234,56" in Spanish. `parseAmount` reads both. */
+export function amountInput(cents: Cents, locale: string): string {
+  const text = (cents / 100).toFixed(2);
+  return locale === "en" ? text : text.replace(".", ",");
 }
 
 export function formatMoney(cents: Cents, locale: string, currency = "EUR"): string {

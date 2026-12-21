@@ -404,6 +404,7 @@ export function RecordPayment({
   const t = useTranslations("plans");
   const c = useTranslations("common");
   const methods = useTranslations("enums.paymentMethod");
+  const locale = useLocale();
   return (
     <Dialog
       title={t("recordPayment")}
@@ -416,7 +417,7 @@ export function RecordPayment({
             name="amount"
             label={t("amount")}
             inputMode="decimal"
-            defaultValue={pending > 0 ? amountInput(pending) : ""}
+            defaultValue={pending > 0 ? amountInput(pending, locale) : ""}
           />
           <SelectField
             name="method"
@@ -436,6 +437,7 @@ export function RecordPayment({
 
 export function RequestFinancing({ planId, pending }: { planId: string; pending: number }) {
   const t = useTranslations("plans");
+  const locale = useLocale();
   const c = useTranslations("common");
   return (
     <Dialog
@@ -451,7 +453,7 @@ export function RequestFinancing({ planId, pending }: { planId: string; pending:
             name="amount"
             label={t("amount")}
             inputMode="decimal"
-            defaultValue={pending > 0 ? amountInput(pending) : ""}
+            defaultValue={pending > 0 ? amountInput(pending, locale) : ""}
           />
           <TextField
             name="termMonths"
@@ -548,7 +550,7 @@ function ScheduleRows({
             name="amount"
             label={t("amount")}
             inputMode="decimal"
-            defaultValue={row.cents ? amountInput(row.cents) : ""}
+            defaultValue={row.cents ? amountInput(row.cents, locale) : ""}
           />
           <TextField name="dueOn" type="date" label={t("dueOn")} defaultValue={row.dueOn} />
           <Button

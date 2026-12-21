@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMoney, includedVat, lineTotals, parseAmount, valueBand } from "@/lib/money";
+import { amountInput, formatMoney, includedVat, lineTotals, parseAmount, valueBand } from "@/lib/money";
 
 describe("parseAmount", () => {
   it.each([
@@ -15,6 +15,14 @@ describe("parseAmount", () => {
   it.each(["", "abc", "-5", "12,", "1e5", "€"])("refuses %j", (input) =>
     expect(parseAmount(input)).toBeNull(),
   );
+});
+
+describe("amountInput", () => {
+  it("writes what parseAmount reads back, in both languages", () => {
+    expect(amountInput(123_456, "en")).toBe("1234.56");
+    expect(amountInput(123_456, "es-ES")).toBe("1234,56");
+    for (const locale of ["en", "es-ES"]) expect(parseAmount(amountInput(8_005, locale))).toBe(8_005);
+  });
 });
 
 describe("lineTotals", () => {

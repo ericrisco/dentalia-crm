@@ -89,10 +89,10 @@ function LineForm({
   const locale = useLocale();
   const [procedureId, setProcedure] = useState(line?.procedureId ?? "");
   const [listId, setList] = useState(line?.priceListId ?? catalogue.lists[0]?.id ?? "");
-  const [price, setPrice] = useState(line ? amountInput(line.unitPriceCents) : "");
+  const [price, setPrice] = useState(line ? amountInput(line.unitPriceCents, locale) : "");
   const [quantity, setQuantity] = useState(String(line?.quantity ?? 1));
   const [discount, setDiscount] = useState(line?.discountBps ? String(line.discountBps / 100) : "");
-  const [insurer, setInsurer] = useState(line?.insurerCents ? amountInput(line.insurerCents) : "");
+  const [insurer, setInsurer] = useState(line?.insurerCents ? amountInput(line.insurerCents, locale) : "");
   const procedure = catalogue.procedures.find((row) => row.id === procedureId);
   const listPrice = catalogue.prices[listId]?.[procedureId];
   const name = (row: { nameEn: string; nameEs: string }) => (locale === "en" ? row.nameEn : row.nameEs);
@@ -100,7 +100,7 @@ function LineForm({
     setProcedure(nextProcedure);
     setList(nextList);
     const next = catalogue.prices[nextList]?.[nextProcedure];
-    setPrice(next === undefined ? "" : amountInput(next));
+    setPrice(next === undefined ? "" : amountInput(next, locale));
   };
   const unitPriceCents = parseAmount(price);
   const totals =

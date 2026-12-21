@@ -88,7 +88,7 @@ export default async function PricesPage({ searchParams }: PageProps<"/settings/
                           listId={selected.list.id}
                           procedureId={procedure.id}
                           name={format.procedure(procedure)}
-                          price={item ? amountInput(item.priceCents) : ""}
+                          price={item ? amountInput(item.priceCents, format.locale) : ""}
                           included={item?.included ?? false}
                         />
                       </Td>

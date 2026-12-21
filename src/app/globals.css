@@ -61,6 +61,11 @@
 }
 
 @layer base {
+  /* Browsers give fieldsets the width of their content, which breaks scrolling inside them on a phone. */
+  fieldset {
+    min-width: 0;
+  }
+
   html {
     background: var(--ground);
     color: var(--text);

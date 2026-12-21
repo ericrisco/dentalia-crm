@@ -237,12 +237,13 @@ function LineRow({
         ) : (
           <Circle className="size-6 shrink-0 text-control" aria-hidden />
         )
+      ) : declined ? (
+        <span aria-hidden className={canProgress ? "-ml-2 w-11 shrink-0" : "w-6 shrink-0"} />
       ) : null}
       <span
         className={cn(
           "inline-flex min-h-8 w-20 shrink-0 items-center justify-center rounded-control px-2 py-1 text-center text-sm leading-tight sm:w-28",
           line.tooth !== null ? "bg-accent-soft font-medium" : "bg-raised text-muted",
-          line.tooth === null && "max-w-28 text-center leading-tight",
         )}
       >
         {anatomy(line)}
