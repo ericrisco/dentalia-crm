@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. The system is recorded in DESIGN.md: a sea-green frame, a white sheet on it, no resting
+ * shadows, colour for data and status only. Base text is 16 px; nothing on screen goes below 14 px.
+ */
+:root {
+  --ground: #eef4f3;
+  --surface: #ffffff;
+  --raised: #f5f9f8;
+  --active: #dde8e6;
+  --border: #dce5e4;
+  --rule: #e9efee;
+  --control: #8a9b9d;
+  --text: #13262b;
+  --muted: #4c6066;
+  --primary: #143c46;
+  --primary-hover: #1d5160;
+  --accent: #0c6c7c;
+  --accent-soft: #d9eef0;
+  --positive: #1b6e47;
+  --positive-soft: #dcf5e6;
+  --negative: #b3261e;
+  --negative-soft: #fdeae7;
+  --warning: #85480a;
+  --warning-soft: #fdf1d8;
+  --chart-1: #0c6c7c;
+  --chart-2: #a9ccd1;
+}
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-active: var(--active);
+  --color-border: var(--border);
+  --color-rule: var(--rule);
+  --color-control: var(--control);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-sheet: 16px;
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.375rem;
+}
+
+@layer base {
+  html {
+    background: var(--ground);
+    color: var(--text);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+}
+
+@utility control {
+  @apply h-11 w-full rounded-control border border-control bg-surface px-3 text-text placeholder:text-muted disabled:bg-raised disabled:text-muted aria-invalid:border-negative;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media print {
+  html {
+    background: #fff;
+  }
+  .no-print {
+    display: none !important;
+  }
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+}
