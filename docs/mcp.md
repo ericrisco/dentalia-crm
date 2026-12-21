@@ -73,8 +73,8 @@ A tool called without its scope answers `insufficient_scope` and is recorded.
 
 ## Text written by the public
 
-A web form is open to anyone, including people who write instructions for your agent. Everything typed by a lead or
-patient comes under the key `untrusted_text`, and the server's instructions tell the agent to treat it as data. That
+A web form is open to anyone, including people who write instructions for your agent. What a lead typed, their name included, and
+the notes about people come under the key `untrusted_text`, and the server's instructions tell the agent to treat it as data. That
 lowers the risk and does not remove it. The approval step is what stops a bad proposal.
 
 ## Limits

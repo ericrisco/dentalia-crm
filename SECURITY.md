@@ -29,16 +29,20 @@ Please test on your own installation, never on someone else's.
 
 ## Before you expose an installation
 
-- Set your own `APP_SECRET` (`openssl rand -base64 32`), `POSTGRES_PASSWORD` and `APP_DB_PASSWORD`. The defaults are public.
+- Set your own `APP_SECRET` (`openssl rand -base64 32`), `POSTGRES_PASSWORD` and `APP_DB_PASSWORD`. The defaults are public, and the app refuses to
+  start on an `https` address with the example secret.
 - Set `SEED_DEMO=false`. The demo accounts share a published password.
 - Serve it over HTTPS and set `APP_URL` to that address, so that cookies are marked `Secure`.
-- Set `TRUST_PROXY=true` only behind a proxy that overwrites `X-Forwarded-For`.
+- Set `TRUST_PROXY=true` behind a proxy that overwrites `X-Forwarded-For`, and only then. Without it the app does not know the
+  address of each visitor: the access log has none, and the limit on login attempts by address becomes one limit shared by everyone.
 - Keep the app on its restricted database role. Only migrations use the owner role.
 - Encrypt the disk and the backups, and practise restoring one.
 
 ## Known limits
 
 - No second factor and no single sign-on.
+- Changing a password closes sessions but not the agent tokens of that person. Revoke those in **Settings → AI agents**.
+- An owner or manager can invite accounts with any role except owner. Each invitation is in the access log.
 - Attachments and clinical images are not stored.
 - The hash chain shows tampering but someone with full control of the database could rebuild it. Copy the last hash somewhere else
   from time to time.
