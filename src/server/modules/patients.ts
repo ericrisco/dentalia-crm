@@ -13,9 +13,9 @@ import { diff } from "@/server/audit";
 import { auditRead, authorize, type Ctx, write, type WriteCtx } from "@/server/context";
 import { keyedHash } from "@/server/crypto";
 import { t } from "@/server/db";
-import { AppError } from "@/server/errors";
+import { AppError, pgError } from "@/server/errors";
 import * as v from "@/server/validation";
-import { ownPatient } from "./scope";
+import { isScoped, ownPatient } from "./scope";
 
 export const patientInput = z.object({
   firstName: v.text(80),
@@ -102,7 +102,7 @@ export async function listPatients(ctx: Ctx, filters: PatientFilters) {
             t.appointments.startsAt,
           ),
         openPlanCents:
-          sql<number>`coalesce((select sum(p.total_cents) from treatment_plans p where p.patient_id = ${t.patients}.id and p.stage in ('presented', 'negotiation')), 0)`.mapWith(
+          sql<number>`coalesce((select sum(p.total_cents) from treatment_plans p where p.patient_id = ${t.patients}.id and p.stage in ('presented', 'negotiation') and ${isScoped(ctx) ? sql`p.dentist_id = ${ctx.actor.userId}` : sql`true`}), 0)`.mapWith(
             Number,
           ),
       })
@@ -137,7 +137,7 @@ export async function searchPatients(ctx: Ctx, q: string, limit = 8) {
 export async function patientTags(ctx: Ctx): Promise<string[]> {
   authorize(ctx, "patients:read");
   const { rows } = await ctx.db.execute<{ tag: string }>(
-    sql`select distinct unnest(tags) as tag from patients where clinic_id = ${ctx.clinic.id} order by 1`,
+    sql`select distinct unnest(${t.patients.tags}) as tag from ${t.patients} where ${inClinic(ctx)} order by 1`,
   );
   return rows.map((row) => row.tag);
 }
@@ -233,10 +233,12 @@ export async function createPatient(ctx: Ctx | WriteCtx, input: PatientInput) {
   return write(ctx, async (w) => {
     await refuseDuplicates(w, data);
     await checkReferences(w, data);
-    const [patient] = await w.db
-      .insert(t.patients)
-      .values({ ...toRow(data), clinicId: w.clinic.id, createdBy: w.actor.userId })
-      .returning();
+    const [patient] = await refusingTakenNumber(() =>
+      w.db
+        .insert(t.patients)
+        .values({ ...toRow(data), clinicId: w.clinic.id, createdBy: w.actor.userId })
+        .returning(),
+    );
     if (!patient) throw new AppError("conflict");
     w.audit({
       action: "patient.created",
@@ -250,6 +252,23 @@ export async function createPatient(ctx: Ctx | WriteCtx, input: PatientInput) {
   });
 }
 
+/** The access log cannot be erased, so it says that these changed and never to what. */
+const PERSONAL = [
+  ...["firstName", "lastName", "birthDate", "nationalIdHash", "phone", "phoneNormalized", "email", "address"],
+  ...["city", "postalCode", "policyNumber", "safetyAlert", "tags", "pmsPatientId"],
+];
+
+/** The same number of the clinic's other program cannot belong to two patients. */
+async function refusingTakenNumber<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (pgError(error)?.constraint === "patients_pms_uq")
+      throw new AppError("record_number_taken", {}, "pmsPatientId");
+    throw error;
+  }
+}
+
 export async function updatePatient(ctx: Ctx, id: string, input: PatientInput) {
   authorize(ctx, "patients:write");
   const data = patientInput.parse(input);
@@ -258,11 +277,13 @@ export async function updatePatient(ctx: Ctx, id: string, input: PatientInput) {
     await refuseDuplicates(w, data, id);
     await checkReferences(w, data, id);
     const row = toRow(data);
-    await w.db
-      .update(t.patients)
-      .set(row)
-      .where(and(eq(t.patients.id, id), eq(t.patients.clinicId, w.clinic.id)));
-    const changes = diff<Record<string, unknown>>(before, row, ["nationalIdHash"]);
+    await refusingTakenNumber(() =>
+      w.db
+        .update(t.patients)
+        .set(row)
+        .where(and(eq(t.patients.id, id), eq(t.patients.clinicId, w.clinic.id))),
+    );
+    const changes = diff<Record<string, unknown>>(before, row, PERSONAL);
     w.audit({ action: "patient.updated", entity: "patient", entityId: id, patientId: id, changes });
   });
 }

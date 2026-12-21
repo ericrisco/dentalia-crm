@@ -136,6 +136,7 @@
     "csv_too_large": "El archivo es demasiado grande. El límite es de {max} filas.",
     "file_required": "Elige un archivo.",
     "name_taken": "Ese nombre ya está en uso.",
+    "record_number_taken": "Otro paciente ya tiene ese número en el otro programa.",
     "schedule_incomplete": "Cada pago necesita un concepto, un importe y una fecha."
   },
   "validation": {

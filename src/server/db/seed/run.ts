@@ -6,6 +6,8 @@ import { simulate } from "./simulate";
 loadEnvFile();
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is not set.");
+if (process.env.APP_URL?.startsWith("https:"))
+  throw new Error("The demo accounts have a published password. Set SEED_DEMO=false on a public address.");
 const db = createDatabase(url, 4);
 try {
   if ((await db.$count(t.clinics)) > 0)

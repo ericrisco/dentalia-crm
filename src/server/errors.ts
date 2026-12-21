@@ -47,7 +47,8 @@ export type ErrorCode =
   | "already_decided"
   | "csv_invalid"
   | "csv_too_large"
-  | "name_taken";
+  | "name_taken"
+  | "record_number_taken";
 
 export class AppError extends Error {
   constructor(
