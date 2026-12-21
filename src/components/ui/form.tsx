@@ -35,6 +35,22 @@ export function useErrorText() {
 }
 
 /**
+ * Says that an action worked as soon as it does. An effect would come too late: the fresh page may no longer
+ * have the form or button that started it.
+ */
+function useAnnouncedAction(action: Action, success?: string) {
+  const toast = useToast();
+  return useActionState(
+    async (state: FormState, data: FormData) => {
+      const result = await action(state, data);
+      if (result.status === "ok" && success) toast(success);
+      return result;
+    },
+    { status: "idle" } as FormState,
+  );
+}
+
+/**
  * Form bound to a server action. Keeps what the person typed when the server refuses it, shows the reason
  * beside the field, moves focus to the first problem, and closes its dialog when it works.
  */
@@ -53,19 +69,18 @@ export function ActionForm({
   className?: string;
   reset?: boolean;
 }) {
-  const [state, dispatch, pending] = useActionState(action, { status: "idle" });
+  const [state, dispatch, pending] = useAnnouncedAction(action, success);
   const form = useRef<HTMLFormElement>(null);
   const close = useCloseDialog();
   const toast = useToast();
   const errorText = useErrorText();
-  const callbacks = useRef({ close, toast, onSuccess, success, reset, errorText });
+  const callbacks = useRef({ close, toast, onSuccess, reset, errorText });
   useEffect(() => {
-    callbacks.current = { close, toast, onSuccess, success, reset, errorText };
+    callbacks.current = { close, toast, onSuccess, reset, errorText };
   });
   useEffect(() => {
     if (state.status === "ok") {
       const now = callbacks.current;
-      if (now.success) now.toast(now.success);
       if (now.reset) form.current?.reset();
       if (now.onSuccess) now.onSuccess(state);
       else now.close();
@@ -376,15 +391,14 @@ export function ActionButton({
 >) {
   const toast = useToast();
   const errorText = useErrorText();
-  const [state, dispatch, pending] = useActionState(action, { status: "idle" });
-  const callbacks = useRef({ toast, errorText, success });
+  const [state, dispatch, pending] = useAnnouncedAction(action, success);
+  const callbacks = useRef({ toast, errorText });
   useEffect(() => {
-    callbacks.current = { toast, errorText, success };
+    callbacks.current = { toast, errorText };
   });
   useEffect(() => {
-    const now = callbacks.current;
-    if (state.status === "ok" && now.success) now.toast(now.success);
-    if (state.status === "error") now.toast(now.errorText(state) ?? "", "negative");
+    if (state.status === "error")
+      callbacks.current.toast(callbacks.current.errorText(state) ?? "", "negative");
   }, [state]);
   return (
     <form action={dispatch} className="contents">
