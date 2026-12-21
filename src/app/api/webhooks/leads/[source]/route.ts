@@ -2,6 +2,7 @@ import { requestInfo } from "@/server/auth/current";
 import { database } from "@/server/db";
 import { AppError } from "@/server/errors";
 import { receiveWebhook } from "@/server/modules/intake";
+import { readBody } from "@/server/read-body";
 
 const MAX_BYTES = 20_000;
 
@@ -10,10 +11,8 @@ export async function POST(request: Request, { params }: RouteContext<"/api/webh
   const { source } = await params;
   const respond = (status: number, body: object) =>
     Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES)
-    return respond(413, { error: "too_large" });
-  const body = await request.text();
-  if (body.length > MAX_BYTES) return respond(413, { error: "too_large" });
+  const body = await readBody(request, MAX_BYTES);
+  if (body === null) return respond(413, { error: "too_large" });
   try {
     const { status, ...result } = await receiveWebhook(
       database(),

@@ -14,6 +14,9 @@ const LOGIN_BY_EMAIL: Limit = { name: "login:email", max: 5, windowSeconds: 15 *
 const LOGIN_BY_IP: Limit = { name: "login:ip", max: 50, windowSeconds: 15 * 60 };
 const RESET_BY_EMAIL: Limit = { name: "reset:email", max: 3, windowSeconds: 60 * 60 };
 const RESET_BY_IP: Limit = { name: "reset:ip", max: 20, windowSeconds: 60 * 60 };
+/** Shared by everyone whose address is unknown, so it has room for a whole clinic logging in at once. */
+const LOGIN_UNKNOWN_IP: Limit = { name: "login:unknown-ip", max: 300, windowSeconds: 15 * 60 };
+const RESET_UNKNOWN_IP: Limit = { name: "reset:unknown-ip", max: 60, windowSeconds: 60 * 60 };
 const RESET_TTL_MS = 60 * 60 * 1000;
 
 const credentials = z.object({
@@ -44,17 +47,15 @@ const findUser = async (db: Database, address: string) =>
 
 export async function login(db: Database, input: unknown, request: RequestInfo, now = new Date()) {
   const { email: address, password } = credentials.parse(input);
-  if (request.ip) await consume(db, LOGIN_BY_IP, request.ip, now);
+  await consume(db, request.ip ? LOGIN_BY_IP : LOGIN_UNKNOWN_IP, request.ip ?? "all", now);
   const user = await findUser(db, address);
-  try {
-    await consume(db, LOGIN_BY_EMAIL, address, now);
-  } catch (error) {
+  // One row per window: the log cannot be erased, so a stranger must not be able to fill it.
+  await consume(db, LOGIN_BY_EMAIL, address, now, async () => {
     if (user)
       await write(await authCtx(db, user, request, now), async (w) =>
         w.audit({ action: "login.throttled", entity: "user", entityId: user.id }),
       );
-    throw error;
-  }
+  });
   const valid = await checkPassword(user?.isActive ? user.passwordHash : null, password);
   if (!user || !valid) {
     if (user)
@@ -80,19 +81,22 @@ export async function logout(db: Database, token: string, request: RequestInfo, 
   });
 }
 
-/** Always succeeds from the caller's point of view, so it cannot be used to find accounts. */
+/**
+ * Looks the same from outside whether or not the account exists. The email is returned as a job for the caller
+ * to run after it has answered, because the time it takes, or its failure, would give the account away.
+ */
 export async function requestPasswordReset(
   db: Database,
   input: unknown,
   request: RequestInfo,
   appUrl: string,
   now = new Date(),
-) {
+): Promise<(() => Promise<void>) | null> {
   const { email: address } = z.object({ email }).parse(input);
-  if (request.ip) await consume(db, RESET_BY_IP, request.ip, now);
+  await consume(db, request.ip ? RESET_BY_IP : RESET_UNKNOWN_IP, request.ip ?? "all", now);
   await consume(db, RESET_BY_EMAIL, address, now);
   const user = await findUser(db, address);
-  if (!user?.isActive) return;
+  if (!user?.isActive) return null;
   const token = randomToken();
   await write(await authCtx(db, user, request, now), async (w) => {
     await w.db.insert(t.passwordResets).values({
@@ -102,12 +106,13 @@ export async function requestPasswordReset(
     });
     w.audit({ action: "password.reset_requested", entity: "user", entityId: user.id });
   });
-  await sendMail({
-    to: user.email,
-    template: "passwordReset",
-    locale: user.locale,
-    params: { name: user.name, url: `${appUrl}/reset-password/${token}` },
-  });
+  return () =>
+    sendMail({
+      to: user.email,
+      template: "passwordReset",
+      locale: user.locale,
+      params: { name: user.name, url: `${appUrl}/reset-password/${token}` },
+    });
 }
 
 export async function resetPassword(db: Database, input: unknown, request: RequestInfo, now = new Date()) {

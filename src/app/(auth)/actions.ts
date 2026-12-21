@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { isLocale } from "@/i18n/messages";
 import { LOCALE_COOKIE } from "@/i18n/request";
@@ -39,7 +40,18 @@ export async function logoutAction() {
 
 export async function forgotAction(_state: FormState, data: FormData): Promise<FormState> {
   try {
-    await auth.requestPasswordReset(database(), fields(data), await currentRequest(), env().APP_URL);
+    const send = await auth.requestPasswordReset(
+      database(),
+      fields(data),
+      await currentRequest(),
+      env().APP_URL,
+    );
+    if (send)
+      after(() =>
+        send().catch((error: unknown) =>
+          console.error("Password email not sent:", error instanceof Error ? error.name : "unknown"),
+        ),
+      );
     return { status: "ok" };
   } catch (error) {
     return toFormState(error);

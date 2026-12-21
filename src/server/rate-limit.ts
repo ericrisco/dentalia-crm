@@ -19,8 +19,8 @@ function tooMany(limit: Limit, now: Date): AppError {
   return new AppError("too_many_attempts", { minutes: Math.max(1, Math.ceil(waitMs / 60_000)) });
 }
 
-/** Counts one use and throws once the window is full. Atomic, so parallel requests cannot slip through. */
-export async function consume(db: Executor, limit: Limit, subject: string, now = new Date()): Promise<void> {
+/** Counts one use. Atomic, so parallel requests cannot slip through. */
+async function countUse(db: Executor, limit: Limit, subject: string, now: Date): Promise<number> {
   const windowStart = bucket(limit, now);
   const [row] = await db
     .insert(t.rateLimits)
@@ -33,7 +33,20 @@ export async function consume(db: Executor, limit: Limit, subject: string, now =
   if (row && row.count === 1) {
     await db.delete(t.rateLimits).where(lt(t.rateLimits.windowStart, new Date(now.getTime() - 86_400_000)));
   }
-  if (row && row.count > limit.max) throw tooMany(limit, now);
+  return row?.count ?? 1;
+}
+
+/** Counts one use and throws once the window is full. `onFull` runs only for the first use that is refused. */
+export async function consume(
+  db: Executor,
+  limit: Limit,
+  subject: string,
+  now = new Date(),
+  onFull?: () => Promise<unknown>,
+): Promise<void> {
+  const uses = await countUse(db, limit, subject, now);
+  if (uses === limit.max + 1) await onFull?.();
+  if (uses > limit.max) throw tooMany(limit, now);
 }
 
 export async function resetLimit(db: Executor, limit: Limit, subject: string, now = new Date()) {
