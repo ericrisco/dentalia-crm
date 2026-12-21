@@ -2,9 +2,10 @@ import { and, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type Database, t } from "@/server/db";
 import { pgError } from "@/server/errors";
+import { bookAppointment, setAppointmentStatus } from "@/server/modules/agenda";
 import { planBoard } from "@/server/modules/boards";
 import { saveProcedure, setPrice } from "@/server/modules/catalogue";
-import { createPatient } from "@/server/modules/patients";
+import { createPatient, listPatients } from "@/server/modules/patients";
 import {
   acceptPlan,
   activateAlternative,
@@ -188,6 +189,30 @@ describe("a presented quote", () => {
       nextFollowupOn: "2026-01-16",
       presenterId: team.coordinator.actor.userId,
     });
+  });
+
+  it("adds the open quote and the last visit to the patient list", async () => {
+    const { plan, patient, line } = await draft();
+    await line("filling", { tooth: 16, surfaces: ["O"] });
+    await presentPlan(team.coordinator, plan.id, {});
+    const visit = await bookAppointment(team.receptionist, {
+      patientId: patient.id,
+      type: "treatment",
+      chairId: team.chair.id,
+      professionalId: team.dentist.actor.userId!,
+      day: "2026-01-14",
+      time: "09:30",
+      durationMinutes: 30,
+    });
+    await setAppointmentStatus(
+      at(team.receptionist, "2026-01-14T09:00:00Z"),
+      visit.appointment.id,
+      "attended",
+    );
+    const { rows } = await listPatients(team.coordinator, { q: patient.lastName, page: 1 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.lastVisitAt).toEqual(visit.appointment.startsAt);
+    expect(rows[0]!.openPlanCents).toBeGreaterThan(0);
   });
 
   it("cannot be presented while empty", async () =>

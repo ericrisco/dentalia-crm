@@ -96,12 +96,13 @@ export async function listPatients(ctx: Ctx, filters: PatientFilters) {
         status: t.patients.status,
         tags: t.patients.tags,
         noShowCount: t.patients.noShowCount,
+        // Drizzle leaves columns unqualified when it selects from one table, so the subqueries name it.
         lastVisitAt:
-          sql<Date | null>`(select max(a.starts_at) from appointments a where a.patient_id = ${t.patients.id} and a.status = 'attended')`.mapWith(
+          sql<Date | null>`(select max(a.starts_at) from appointments a where a.patient_id = ${t.patients}.id and a.status = 'attended')`.mapWith(
             t.appointments.startsAt,
           ),
         openPlanCents:
-          sql<number>`coalesce((select sum(p.total_cents) from treatment_plans p where p.patient_id = ${t.patients.id} and p.stage in ('presented', 'negotiation')), 0)`.mapWith(
+          sql<number>`coalesce((select sum(p.total_cents) from treatment_plans p where p.patient_id = ${t.patients}.id and p.stage in ('presented', 'negotiation')), 0)`.mapWith(
             Number,
           ),
       })
