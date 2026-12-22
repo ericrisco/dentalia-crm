@@ -8,7 +8,7 @@ import { FilterBar, FilterSelect } from "@/components/app/filters";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/layout";
 import { formatters } from "@/i18n/format";
-import { addDays, dayOf, dayRange, isDay, startOfWeek, today } from "@/lib/time";
+import { addDays, dayOf, isDay, startOfWeek, today } from "@/lib/time";
 import { cn, query } from "@/lib/utils";
 import { requirePage } from "@/server/auth/current";
 import { can } from "@/server/context";
@@ -19,7 +19,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 const VIEWS = ["chair", "professional", "week"] as const;
-const DAY_MS = 86_400_000;
 const params = z.object({
   date: z.string().refine(isDay).optional().catch(undefined),
   view: z.enum(VIEWS).catch("chair"),
@@ -45,10 +44,7 @@ export default async function AgendaPage({ searchParams }: PageProps<"/agenda">)
     listAppointments(ctx, { ...range, professionalId: filters.professional, chairId: filters.chair }),
   ]);
   const link = (next: Partial<typeof filters>) => `/agenda${query({ ...filters, date: day, ...next })}`;
-  const step = (direction: 1 | -1) => {
-    if (view === "week") return addDays(day, 7 * direction);
-    return dayOf(new Date(dayRange(day, timezone).start.getTime() + direction * DAY_MS), timezone);
-  };
+  const step = (direction: 1 | -1) => addDays(day, direction * (view === "week" ? 7 : 1));
   const shown = visits.filter((item) => !item.appointment.status.includes("cancelled"));
   const cancelled = visits.length - shown.length;
   const columns =

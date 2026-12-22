@@ -27,6 +27,13 @@ describe("clinic days", () => {
     expect(addDays("2026-10-24", 2)).toBe("2026-10-26");
     expect(daysBetween("2026-03-28", "2026-03-30")).toBe(2);
   });
+  it("steps one calendar day off the 25 and 23 hour days", () => {
+    expect(addDays("2027-10-31", 1)).toBe("2027-11-01");
+    expect(addDays("2027-11-01", -1)).toBe("2027-10-31");
+    expect(addDays("2027-03-29", -1)).toBe("2027-03-28");
+    expect(addDays("2027-03-28", 1)).toBe("2027-03-29");
+    expect(addDays("2027-03-28", -1)).toBe("2027-03-27");
+  });
   it("keeps month ends valid", () => expect(addMonths("2026-01-31", 1)).toBe("2026-02-28"));
   it("starts weeks on Monday", () => {
     expect(weekday("2026-01-18")).toBe(7);

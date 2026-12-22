@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "dentalia-brain": {
+      "type": "http",
+      "url": "https://brain.116-203-182-252.sslip.io/mcp",
+      "headers": {
+        "Authorization": "Bearer ${DENTALIA_BRAIN_TOKEN}"
+      }
+    }
+  }
+}
