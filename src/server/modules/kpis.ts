@@ -1,6 +1,13 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { type LeadSource, type PlanLostReason, type PlanStage, type ValueBand } from "@/lib/domain";
+import {
+  type LeadSource,
+  type PlanLostReason,
+  type PlanStage,
+  VALUE_BANDS,
+  type ValueBand,
+} from "@/lib/domain";
+import { BAND_LIMITS } from "@/lib/money";
 import { addDays, addMonths, daysBetween, isDay, rangeOf, startOfMonth, today } from "@/lib/time";
 import { authorize, type Ctx, write } from "@/server/context";
 import { t } from "@/server/db";
@@ -153,6 +160,17 @@ export async function recallCompliance(ctx: Ctx) {
   return { total, current, rate: ratio(current, total) };
 }
 
+/** The value bands as SQL rows, as in valueBand(): the lower limit is included and the last band has no upper one. */
+function bandValues() {
+  return sql.join(
+    VALUE_BANDS.map((band, index) => {
+      const high = BAND_LIMITS[index] ?? null;
+      return sql`(${band}, ${BAND_LIMITS[index - 1] ?? 0}::int, ${high}::int)`;
+    }),
+    sql`, `,
+  );
+}
+
 /** Case acceptance split by the size of the quote. */
 export async function acceptanceByBand(ctx: Ctx, period: Period) {
   authorize(ctx, "kpis:read");
@@ -164,15 +182,13 @@ export async function acceptanceByBand(ctx: Ctx, period: Period) {
     cents: string;
     accepted_cents: string;
   }>(sql`
-    with bands (band, low, high) as (
-      values ('under_300', -1, 30000), ('from_300', 30000, 150000), ('from_1500', 150000, 500000), ('over_5000', 500000, 2147483647)
-    )
+    with bands (band, low, high) as (values ${bandValues()})
     select b.band, count(p.id) as presented, count(p.accepted_at) as accepted,
       coalesce(sum(p.total_cents), 0) as cents,
       coalesce(sum(p.accepted_cents) filter (where p.accepted_at is not null), 0) as accepted_cents
     from bands b left join treatment_plans p
       on p.clinic_id = ${ctx.clinic.id} and p.presented_at >= ${start} and p.presented_at < ${end}
-      and p.total_cents > b.low and p.total_cents < b.high
+      and p.total_cents >= b.low and (b.high is null or p.total_cents < b.high)
     group by b.band, b.low order by b.low`);
   return rows.map((row) => ({
     band: row.band,
