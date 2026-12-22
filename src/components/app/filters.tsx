@@ -13,7 +13,10 @@ export function LinkTabs({
   tabs: { href: string; label: string; count?: number; active: boolean }[];
 }) {
   return (
-    <nav aria-label={label} className="mb-5 flex gap-1 overflow-x-auto border-b border-border">
+    <nav
+      aria-label={label}
+      className="mb-5 flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-border)]"
+    >
       {tabs.map((tab) => (
         <Link
           key={tab.href}
@@ -21,7 +24,7 @@ export function LinkTabs({
           scroll={false}
           aria-current={tab.active ? "page" : undefined}
           className={cn(
-            "-mb-px flex h-11 items-center gap-2 border-b-2 px-3 whitespace-nowrap",
+            "flex h-11 items-center gap-2 border-b-2 px-3 whitespace-nowrap",
             tab.active ? "border-text font-medium" : "border-transparent text-muted hover:text-text",
           )}
         >

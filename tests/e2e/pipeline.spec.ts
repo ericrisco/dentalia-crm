@@ -38,3 +38,22 @@ test("asks why before a quote is marked as rejected", async ({ page }) => {
   await dialog.getByRole("button", { name: "Mark as rejected" }).click();
   await expect(page.getByText("Quote marked as rejected")).toBeVisible();
 });
+
+test.describe("as the manager", () => {
+  test.use({ storageState: session("ana") });
+
+  test("the board tabs never show a vertical scrollbar", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/pipeline");
+    const tabs = page.getByRole("navigation", { name: "Pipeline", exact: true });
+    await expect(tabs.getByRole("link", { name: "New patients" })).toBeVisible();
+    const box = await tabs.evaluate((nav) => ({
+      fits: nav.scrollHeight <= nav.clientHeight,
+      overflowY: getComputedStyle(nav).overflowY,
+    }));
+    expect(box).toEqual({ fits: true, overflowY: "hidden" });
+
+    await page.setViewportSize({ width: 375, height: 800 });
+    expect(await tabs.evaluate((nav) => getComputedStyle(nav).overflowX)).toBe("auto");
+  });
+});
