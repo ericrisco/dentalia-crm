@@ -33,6 +33,7 @@ export default async function PatientsPage({ searchParams }: PageProps<"/patient
     listPatients(ctx, filters),
     patientTags(ctx),
   ]);
+  const { page: _page, ...active } = filters;
   const filtered = Boolean(filters.q || filters.status || filters.source || filters.tag);
   const money = can(ctx, "money:read");
   const canWrite = can(ctx, "patients:write");
@@ -170,7 +171,7 @@ export default async function PatientsPage({ searchParams }: PageProps<"/patient
             total={total}
             pageSize={PAGE_SIZE}
             path="/patients"
-            params={{ q: filters.q }}
+            params={active}
           />
         </Panel>
       )}
