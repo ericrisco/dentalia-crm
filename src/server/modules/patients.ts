@@ -67,7 +67,7 @@ function searchCondition(q: string): SQL | undefined {
   if (!q) return undefined;
   const phone = q.replace(/\D/g, "");
   return or(
-    ilike(sql`${t.patients.firstName} || ' ' || ${t.patients.lastName}`, like(q)),
+    ilike(sql`unaccent(${t.patients.firstName} || ' ' || ${t.patients.lastName})`, sql`unaccent(${like(q)})`),
     ilike(t.patients.email, like(q)),
     phone.length >= 4 ? ilike(t.patients.phoneNormalized, like(phone)) : undefined,
   );

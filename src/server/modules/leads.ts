@@ -63,7 +63,7 @@ export function leadWhere(ctx: Ctx, filters: Omit<LeadFilters, "page" | "stage">
     eq(t.leads.clinicId, ctx.clinic.id),
     filters.q
       ? or(
-          ilike(t.leads.name, like(filters.q)),
+          ilike(sql`unaccent(${t.leads.name})`, sql`unaccent(${like(filters.q)})`),
           blind ? undefined : ilike(t.leads.email, like(filters.q)),
           phone.length >= 4 ? ilike(t.leads.phoneNormalized, like(phone)) : undefined,
         )
