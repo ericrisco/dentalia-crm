@@ -190,6 +190,41 @@ describe("breakdowns", () => {
       ["over_5000", 1, 0],
     ]);
   });
+  it("put a quote on a band limit in the band that starts there, so the bands add up to the total", async () => {
+    const team = await makeTeam(db);
+    const patientId = (await createPatient(team.receptionist, { firstName: "Band", lastName: "Limits" })).id;
+    const totals = [0, 29_999, 30_000, 149_999, 150_000, 499_999, 500_000];
+    await db.insert(t.treatmentPlans).values(
+      totals.map((totalCents, index) => ({
+        clinicId: team.clinic.id,
+        patientId,
+        dentistId: team.dentist.actor.userId!,
+        number: index + 1,
+        title: "x",
+        totalCents,
+        stage: totalCents === 150_000 ? ("accepted" as const) : ("presented" as const),
+        presentedAt: new Date("2026-01-15T10:00:00Z"),
+        ...(totalCents === 150_000
+          ? { acceptedAt: new Date("2026-01-16T10:00:00Z"), acceptedCents: 140_000 }
+          : {}),
+      })),
+    );
+    const bands = await acceptanceByBand(team.manager, january);
+    expect(bands.map(({ band, presented }) => [band, presented])).toEqual([
+      ["under_300", 2],
+      ["from_300", 2],
+      ["from_1500", 2],
+      ["over_5000", 1],
+    ]);
+    const total = await headline(team.manager, january);
+    const sum = (key: "presented" | "cents" | "acceptedCents") =>
+      bands.reduce((acc, row) => acc + row[key], 0);
+    expect([sum("presented"), sum("cents"), sum("acceptedCents")]).toEqual([
+      total.presented,
+      total.presentedCents,
+      total.acceptedOfPresentedCents,
+    ]);
+  });
   it("follow each source from lead to euros and cost", async () => {
     await saveSpend(ctx, { source: "google_ads", month: "2026-01", amount: "300" });
     const rows = await bySource(ctx, january);
