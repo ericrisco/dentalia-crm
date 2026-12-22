@@ -27,13 +27,15 @@ const agendaColumns = async (page: Page) => {
 
 test("rooms are listed in number order and can be reordered with the keyboard", async ({ page }) => {
   await page.goto("/settings/rooms");
-  expect(short(await settingsRooms(page))).toEqual(NATURAL);
-  expect(await agendaColumns(page)).toEqual(NATURAL);
+  await expect.poll(async () => short(await settingsRooms(page))).toEqual(NATURAL);
+  await expect.poll(() => agendaColumns(page)).toEqual(NATURAL);
   expect(await roomOptions(page, "chair")).toEqual(NATURAL);
   await page.goto("/agenda/new");
   expect(await roomOptions(page, "chairId")).toEqual(NATURAL);
   await page.goto("/");
-  expect(short(await page.locator('p[title^="Gabinete"]').allInnerTexts())).toEqual(NATURAL);
+  await expect
+    .poll(async () => short(await page.locator('p[title^="Gabinete"]').allInnerTexts()))
+    .toEqual(NATURAL);
 
   await page.goto("/settings/rooms");
   await expect(page.getByRole("button", { name: "Move up: Gabinete 1 · General" })).toBeDisabled();
@@ -50,7 +52,7 @@ test("rooms are listed in number order and can be reordered with the keyboard", 
   ).toBeVisible();
   await expect.poll(async () => short(await settingsRooms(page))).toEqual(MOVED);
   await expect(up).toBeFocused();
-  expect(await agendaColumns(page)).toEqual(MOVED);
+  await expect.poll(() => agendaColumns(page)).toEqual(MOVED);
   expect(await roomOptions(page, "chair")).toEqual(MOVED);
 
   // Put it back.
