@@ -14,11 +14,11 @@ export interface CadenceSubject {
   appointmentId?: string | null;
 }
 
-/** Due date of a step counted from the day the cadence starts. */
+/** Due date of a step counted from the day the cadence starts. A weekend day moves to the following Monday. */
 export function stepDueOn(start: Day, offsetDays: number, skipWeekends: boolean): Day {
   const due = addDays(start, offsetDays);
-  const isWeekend = weekday(due) >= 6;
-  return skipWeekends && isWeekend ? addDays(due, 1) : due;
+  const day = weekday(due);
+  return skipWeekends && day >= 6 ? addDays(due, 8 - day) : due;
 }
 
 /** Creates the tasks of the clinic's cadence for this event, if it is switched on. */
