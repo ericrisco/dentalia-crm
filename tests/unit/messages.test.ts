@@ -1,6 +1,7 @@
 import { type MessageFormatElement, parse, TYPE } from "@formatjs/icu-messageformat-parser";
 import { globSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { PLAN_LOST_REASONS } from "@/lib/domain";
 import en from "@messages/en.json";
 import es from "@messages/es-ES.json";
 
@@ -47,6 +48,14 @@ describe("messages", () => {
   it("are never empty", () => {
     const empty = [...english, ...spanish].filter(([, text]) => text.trim() === "");
     expect(empty.map(([key]) => key)).toEqual([]);
+  });
+
+  it("give every reason a quote is lost its own Spanish text", () => {
+    const untranslated = PLAN_LOST_REASONS.filter((code) => {
+      const key = `enums.planLostReason.${code}`;
+      return spanish.get(key) === undefined || spanish.get(key) === english.get(key);
+    });
+    expect(untranslated).toEqual([]);
   });
 
   it("name every action the access log can hold", () => {
