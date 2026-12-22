@@ -191,6 +191,35 @@ describe("a presented quote", () => {
     });
   });
 
+  it("moves follow-ups that land on a weekend to Monday when the clinic skips weekends", async () => {
+    const other = await makeTeam(db);
+    const prices = await makeCatalogue(db, other.clinic);
+    await makeCadence(db, other.clinic, "quote_presented", [2, 3], true);
+    const patient = await createPatient(other.receptionist, { firstName: "Weekend", lastName: "Patient" });
+    const plan = await createPlan(other.dentist, {
+      patientId: patient.id,
+      title: "Filling",
+      dentistId: other.dentist.actor.userId!,
+    });
+    const phaseId = (await getPlan(other.dentist, plan.id)).version.alternatives[0]!.phases[0]!.id;
+    await saveLine(other.dentist, plan.id, null, {
+      phaseId,
+      procedureId: prices.filling.id,
+      priceListId: prices.list.id,
+      tooth: 16,
+      surfaces: ["O"],
+    });
+    // Thursday 2026-01-15: D2 is a Saturday and D3 a Sunday.
+    await presentPlan(at(other.coordinator, "2026-01-15T09:00:00Z"), plan.id, {});
+    const tasks = await db.select().from(t.tasks).where(eq(t.tasks.planId, plan.id));
+    expect(tasks.map((task) => task.dueOn)).toEqual(["2026-01-19", "2026-01-19"]);
+    const weekend = await db
+      .select()
+      .from(t.tasks)
+      .where(and(eq(t.tasks.planId, plan.id), sql`extract(isodow from ${t.tasks.dueOn}) >= 6`));
+    expect(weekend).toEqual([]);
+  });
+
   it("adds the open quote and the last visit to the patient list", async () => {
     const { plan, patient, line } = await draft();
     await line("filling", { tooth: 16, surfaces: ["O"] });
