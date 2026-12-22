@@ -1,6 +1,9 @@
 # rsc local state (hooks, seals, logs) and managed skill links — machine-local
 .rsc/
 .worktrees/
+# factory sandbox leftovers (verify/e2e copies) — never commit
+.verify-wt/
+.e2e-app/
 .claude/skills/analyze
 .claude/skills/asdd
 .claude/skills/automation-strategy
