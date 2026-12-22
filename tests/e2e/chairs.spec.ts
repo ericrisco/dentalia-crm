@@ -14,10 +14,12 @@ const settingsRooms = (page: Page) =>
     .getByRole("listitem")
     .filter({ has: page.getByRole("button", { name: /^Move up: / }) })
     .evaluateAll((items) => items.map((item) => item.querySelector("span")!.firstChild!.textContent!));
-const roomOptions = async (page: Page) =>
-  short(await page.getByLabel("Room", { exact: true }).locator("option").allInnerTexts()).filter((name) =>
-    name.startsWith("Gabinete"),
-  );
+// By name: the agenda filter's <label> wraps its <select>, so the label text also holds every option.
+const roomOptions = async (page: Page, field: "chair" | "chairId") => {
+  const select = page.locator(`select[name="${field}"]`);
+  await expect(select).toHaveCount(1);
+  return short(await select.locator("option").allInnerTexts()).filter((name) => name.startsWith("Gabinete"));
+};
 const agendaColumns = async (page: Page) => {
   await page.goto("/agenda?view=chair");
   return short(await page.locator('p[title^="Gabinete"]').allInnerTexts());
@@ -27,9 +29,9 @@ test("rooms are listed in number order and can be reordered with the keyboard", 
   await page.goto("/settings/rooms");
   expect(short(await settingsRooms(page))).toEqual(NATURAL);
   expect(await agendaColumns(page)).toEqual(NATURAL);
-  expect(await roomOptions(page)).toEqual(NATURAL);
+  expect(await roomOptions(page, "chair")).toEqual(NATURAL);
   await page.goto("/agenda/new");
-  expect(await roomOptions(page)).toEqual(NATURAL);
+  expect(await roomOptions(page, "chairId")).toEqual(NATURAL);
   await page.goto("/");
   expect(short(await page.locator('p[title^="Gabinete"]').allInnerTexts())).toEqual(NATURAL);
 
@@ -49,7 +51,7 @@ test("rooms are listed in number order and can be reordered with the keyboard", 
   await expect.poll(async () => short(await settingsRooms(page))).toEqual(MOVED);
   await expect(up).toBeFocused();
   expect(await agendaColumns(page)).toEqual(MOVED);
-  expect(await roomOptions(page)).toEqual(MOVED);
+  expect(await roomOptions(page, "chair")).toEqual(MOVED);
 
   // Put it back.
   await page.goto("/settings/rooms");
