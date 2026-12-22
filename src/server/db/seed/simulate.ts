@@ -116,7 +116,7 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
   });
   const chairs = await db
     .insert(t.chairs)
-    .values(data.CHAIRS.map((name) => ({ clinicId, name })))
+    .values(data.CHAIRS.map((name, index) => ({ clinicId, name, position: index + 1 })))
     .returning();
   const procedures = await db
     .insert(t.procedures)

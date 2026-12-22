@@ -175,6 +175,8 @@ export const chairs = pgTable(
       .notNull()
       .references(() => clinics.id),
     name: text("name").notNull(),
+    /** Where the chair shows in every list, 1 first. The clinic sets it in Settings > Rooms. */
+    position: integer("position").notNull(),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: createdAt(),
   },

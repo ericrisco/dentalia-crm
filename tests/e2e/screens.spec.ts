@@ -23,6 +23,7 @@ const SCREENS = [
   "/account",
   "/settings",
   "/settings/staff",
+  "/settings/rooms",
   "/settings/catalogue",
   "/settings/prices",
   "/settings/follow-up",

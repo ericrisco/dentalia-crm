@@ -10,6 +10,7 @@ import {
   setAppointmentStatus,
 } from "@/server/modules/agenda";
 import { saveProcedure, setPrice } from "@/server/modules/catalogue";
+import { moveChair } from "@/server/modules/clinic";
 import { convertLead, createLead, getLead, listLeads, logContact, moveLead } from "@/server/modules/leads";
 import {
   createPatient,
@@ -145,6 +146,7 @@ describe("a clinic never reaches another clinic's records", () => {
     ],
     ["set a price", (us) => setPrice(us.owner, foreign.list, { procedureId: foreign.procedure, price: 1 })],
     ["revoke a token", (us) => revokeToken(us.owner, foreign.token)],
+    ["move a chair", (us) => moveChair(us.owner, theirs.chair.id, "down")],
     ["change roles", (us) => setUserRoles(us.owner, theirs.receptionist.actor.userId!, ["owner"])],
   ];
   it.each(cases)("%s", (_name, run) => refuses(run(ours), "not_found"));

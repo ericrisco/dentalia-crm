@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader, Panel } from "@/components/ui/layout";
 import { requirePage } from "@/server/auth/current";
 import { listChairs } from "@/server/modules/agenda";
-import { ChairDialog } from "../dialogs";
+import { ChairDialog, ChairOrderButtons } from "../dialogs";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("settings"))("nav.rooms") };
@@ -23,9 +23,9 @@ export default async function RoomsPage() {
       ) : (
         <Panel flush>
           <ul className="divide-y divide-rule">
-            {chairs.map((chair) => (
-              <li key={chair.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
-                <span>
+            {chairs.map((chair, index) => (
+              <li key={chair.id} className="flex items-center justify-between gap-3 py-2.5 pr-3 pl-5">
+                <span className="min-w-0">
                   {chair.name}
                   {!chair.isActive ? (
                     <Badge tone="outline" className="ml-2">
@@ -33,7 +33,10 @@ export default async function RoomsPage() {
                     </Badge>
                   ) : null}
                 </span>
-                <ChairDialog chair={chair} />
+                <div className="flex shrink-0 items-center gap-1">
+                  <ChairOrderButtons chair={chair} index={index} count={chairs.length} />
+                  <ChairDialog chair={chair} />
+                </div>
               </li>
             ))}
           </ul>

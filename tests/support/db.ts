@@ -100,8 +100,14 @@ export async function makeTeam(db: Database, overrides: Partial<typeof t.clinics
     as(["external_dentist"]),
     as(["dpo"]),
   ]);
-  const [chair] = await db.insert(t.chairs).values({ clinicId: clinic.id, name: "Room 1" }).returning();
-  const [chair2] = await db.insert(t.chairs).values({ clinicId: clinic.id, name: "Room 2" }).returning();
+  const [chair] = await db
+    .insert(t.chairs)
+    .values({ clinicId: clinic.id, name: "Room 1", position: 1 })
+    .returning();
+  const [chair2] = await db
+    .insert(t.chairs)
+    .values({ clinicId: clinic.id, name: "Room 2", position: 2 })
+    .returning();
   return {
     clinic,
     owner,
