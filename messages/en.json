@@ -573,6 +573,8 @@
     "firstAnswer": "First answer",
     "emptyTitle": "No leads yet",
     "emptyBody": "Leads arrive from your website, from a CSV file or when you type them in. Add your first one to start.",
+    "noMatchTitle": "No lead matches",
+    "noMatchBody": "Check the spelling or remove a filter.",
     "answeredIn": "Answered in {time}",
     "waitingFor": "Waiting for {time}",
     "overLimit": "The limit is {minutes} minutes.",

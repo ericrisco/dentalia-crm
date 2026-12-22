@@ -573,6 +573,8 @@
     "firstAnswer": "Primera respuesta",
     "emptyTitle": "Aún no hay contactos",
     "emptyBody": "Los contactos llegan desde la web, desde un archivo CSV o cuando los escribes. Añade el primero para empezar.",
+    "noMatchTitle": "Ningún contacto coincide",
+    "noMatchBody": "Revisa cómo está escrito o quita algún filtro.",
     "answeredIn": "Respondido en {time}",
     "waitingFor": "Esperando desde hace {time}",
     "overLimit": "El límite son {minutes} minutos.",
