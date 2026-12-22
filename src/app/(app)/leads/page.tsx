@@ -98,18 +98,31 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
         />
       </FilterBar>
       {leads.rows.length === 0 ? (
-        <EmptyState
-          title={t("emptyTitle")}
-          action={
-            canWrite ? (
-              <Button asChild variant="primary">
-                <Link href="/leads/new">{t("new")}</Link>
+        filtered || filters.stage ? (
+          <EmptyState
+            title={t("noMatchTitle")}
+            action={
+              <Button asChild>
+                <Link href="/leads">{c("clearFilters")}</Link>
               </Button>
-            ) : undefined
-          }
-        >
-          {t("emptyBody")}
-        </EmptyState>
+            }
+          >
+            {t("noMatchBody")}
+          </EmptyState>
+        ) : (
+          <EmptyState
+            title={t("emptyTitle")}
+            action={
+              canWrite ? (
+                <Button asChild variant="primary">
+                  <Link href="/leads/new">{t("new")}</Link>
+                </Button>
+              ) : undefined
+            }
+          >
+            {t("emptyBody")}
+          </EmptyState>
+        )
       ) : (
         <Panel flush>
           <div className="hidden md:block">
