@@ -21,6 +21,8 @@ export const saveChairAction = async (id: string | null, _s: Prev, data: FormDat
       isActive: id ? data.get("isActive") : true,
     }),
   );
+export const moveChairAction = async (id: string, direction: "up" | "down", _s: Prev, _d: FormData) =>
+  act((ctx) => clinic.moveChair(ctx, id, direction));
 
 export const inviteAction = async (_s: Prev, data: FormData) =>
   act((ctx) =>

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { LOCALES } from "@/lib/domain";
 import { minutesOf } from "@/lib/time";
@@ -59,7 +59,12 @@ export async function saveChair(ctx: Ctx, id: string | null, input: { name: stri
             .returning()
         : await w.db
             .insert(t.chairs)
-            .values({ ...data, clinicId: w.clinic.id })
+            .values({
+              ...data,
+              clinicId: w.clinic.id,
+              // A new chair goes last.
+              position: sql`(select coalesce(max(position), 0) + 1 from chairs where clinic_id = ${w.clinic.id})`,
+            })
             .returning();
       if (!rows[0]) throw new AppError("not_found");
       w.audit({
@@ -74,4 +79,37 @@ export async function saveChair(ctx: Ctx, id: string | null, input: { name: stri
     if (pgError(error)?.constraint === "chairs_name_uq") throw new AppError("name_taken", {}, "name");
     throw error;
   }
+}
+
+/** Swaps a chair with the one above or below it. Inactive chairs count, so they keep their place. */
+export async function moveChair(ctx: Ctx, id: string, direction: "up" | "down") {
+  authorize(ctx, "settings:manage");
+  const step = z.enum(["up", "down"]).parse(direction) === "up" ? -1 : 1;
+  if (!v.uuid.safeParse(id).success) throw new AppError("not_found");
+  return write(ctx, async (w) => {
+    const chairs = await w.db
+      .select({ id: t.chairs.id, position: t.chairs.position })
+      .from(t.chairs)
+      .where(eq(t.chairs.clinicId, w.clinic.id))
+      .orderBy(asc(t.chairs.position), asc(t.chairs.name))
+      .for("update");
+    const index = chairs.findIndex((chair) => chair.id === id);
+    if (index < 0) throw new AppError("not_found");
+    const chair = chairs[index]!;
+    const other = chairs[index + step];
+    if (!other) return;
+    const swap = (chairId: string, position: number) =>
+      w.db
+        .update(t.chairs)
+        .set({ position })
+        .where(and(eq(t.chairs.id, chairId), eq(t.chairs.clinicId, w.clinic.id)));
+    await swap(chair.id, other.position);
+    await swap(other.id, chair.position);
+    w.audit({
+      action: "chair.moved",
+      entity: "chair",
+      entityId: chair.id,
+      changes: { position: { from: chair.position, to: other.position } },
+    });
+  });
 }

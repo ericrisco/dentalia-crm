@@ -1,8 +1,8 @@
 "use client";
 
-import { Copy, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import {
@@ -60,6 +60,59 @@ export function ChairDialog({ chair }: { chair?: { id: string; name: string; isA
         </FormFooter>
       </ActionForm>
     </Dialog>
+  );
+}
+
+/** Move up and Move down for one room of the list. After a move, focus stays with the room that moved. */
+export function ChairOrderButtons({
+  chair,
+  index,
+  count,
+}: {
+  chair: { id: string; name: string };
+  index: number;
+  count: number;
+}) {
+  const t = useTranslations("settings");
+  const pressed = useRef<"up" | "down" | null>(null);
+  const up = useRef<HTMLButtonElement>(null);
+  const down = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // The fresh list moves this row, and the browser drops focus from a button it moves.
+    const direction = pressed.current;
+    if (!direction) return;
+    pressed.current = null;
+    const [same, other] = direction === "up" ? [up.current, down.current] : [down.current, up.current];
+    (same && !same.disabled ? same : other)?.focus();
+  }, [index]);
+  const button = (direction: "up" | "down", disabled: boolean) => {
+    const label = t(direction === "up" ? "moveUp" : "moveDown");
+    const props = {
+      ref: direction === "up" ? up : down,
+      size: "icon" as const,
+      variant: "ghost" as const,
+      title: label,
+      "aria-label": `${label}: ${chair.name}`,
+      children: direction === "up" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden />,
+    };
+    return disabled ? (
+      <Button {...props} disabled />
+    ) : (
+      <ActionButton
+        {...props}
+        action={actions.moveChairAction.bind(null, chair.id, direction)}
+        success={t("roomMoved", { name: chair.name, position: direction === "up" ? index : index + 2 })}
+        onClick={() => {
+          pressed.current = direction;
+        }}
+      />
+    );
+  };
+  return (
+    <>
+      {button("up", index === 0)}
+      {button("down", index === count - 1)}
+    </>
   );
 }
 

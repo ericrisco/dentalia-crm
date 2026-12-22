@@ -113,7 +113,7 @@ export async function listChairs(ctx: Ctx, activeOnly = true) {
     .select()
     .from(t.chairs)
     .where(and(eq(t.chairs.clinicId, ctx.clinic.id), activeOnly ? eq(t.chairs.isActive, true) : undefined))
-    .orderBy(asc(t.chairs.name));
+    .orderBy(asc(t.chairs.position), asc(t.chairs.name));
 }
 
 /** Active staff who may hold appointments, with their roles. */
