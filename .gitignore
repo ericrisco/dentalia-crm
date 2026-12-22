@@ -77,3 +77,7 @@ test-results/
 coverage/
 .DS_Store
 ._*
+
+# sandbox leftovers from e2e and verify runs
+.e2e-app/
+.verify-wt/
