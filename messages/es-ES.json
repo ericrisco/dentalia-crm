@@ -133,6 +133,7 @@
     "scope_not_allowed": "No puedes dar un permiso que tú no tienes.",
     "already_decided": "Alguien ya ha decidido sobre este borrador.",
     "csv_invalid": "No podemos leer ese archivo. Necesita una fila de cabecera con al menos «name».",
+    "csv_encoding": "No podemos leer los caracteres de ese archivo. Guárdalo como «CSV UTF-8 (delimitado por comas)» e impórtalo de nuevo.",
     "csv_too_large": "El archivo es demasiado grande. El límite es de {max} filas.",
     "file_required": "Elige un archivo.",
     "name_taken": "Ese nombre ya está en uso.",
