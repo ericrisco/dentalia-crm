@@ -5,6 +5,7 @@ import { fullName } from "@/lib/format";
 import { minutesOf, timeOf } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { type AgendaItem } from "@/server/modules/agenda";
+import { Badge } from "../ui/badge";
 
 const TONES = {
   booked: "border border-dashed border-accent bg-surface",
@@ -29,7 +30,7 @@ export async function ChairDay({
   format,
 }: {
   items: AgendaItem[];
-  chairs: { id: string; name: string }[];
+  chairs: { id: string; name: string; inactive?: boolean }[];
   opensAt: string;
   closesAt: string;
   timezone: string;
@@ -37,6 +38,7 @@ export async function ChairDay({
   format: Formatters;
 }) {
   const t = await getTranslations("enums.appointmentStatus");
+  const agenda = await getTranslations("agenda");
   const start = Math.floor(minutesOf(opensAt) / 60) * 60;
   const end = Math.ceil(minutesOf(closesAt) / 60) * 60;
   const percent = (minutes: number) => ((minutes - start) / (end - start)) * 100;
@@ -64,9 +66,12 @@ export async function ChairDay({
         </div>
         {chairs.map((chair) => (
           <div key={chair.id} className="contents">
-            <p className="truncate border-t border-rule py-3.5 text-sm" title={chair.name}>
-              {chair.name}
-            </p>
+            <div className="flex min-w-0 items-center gap-2 border-t border-rule py-3.5 text-sm">
+              <p className="truncate" title={chair.name}>
+                {chair.name}
+              </p>
+              {chair.inactive ? <Badge tone="outline">{agenda("inactive")}</Badge> : null}
+            </div>
             <div className="relative h-13 border-t border-rule">
               {hours.map((m) => (
                 <span

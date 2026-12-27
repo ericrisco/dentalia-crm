@@ -959,6 +959,7 @@
     "chair": "Gabinete",
     "grid": "Agenda por horas",
     "free": "Sin citas.",
+    "inactive": "Inactivo",
     "noColumnsTitle": "Añade antes un gabinete y un profesional",
     "noColumnsBody": "Los gabinetes se configuran en Ajustes. Los profesionales son el personal con rol de odontología o higiene.",
     "for": "Para",

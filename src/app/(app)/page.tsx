@@ -13,7 +13,12 @@ import { fullName, planRef } from "@/lib/format";
 import { addDays, dayOf, today } from "@/lib/time";
 import { requireCtx } from "@/server/auth/current";
 import { can } from "@/server/context";
-import { acceptedWithoutVisit, listAppointments, listChairs } from "@/server/modules/agenda";
+import {
+  acceptedWithoutVisit,
+  listAppointments,
+  listChairs,
+  withVisitHolders,
+} from "@/server/modules/agenda";
 import { quotesToFollowUp } from "@/server/modules/boards";
 import { waitingLeads } from "@/server/modules/leads";
 import { listTasks } from "@/server/modules/tasks";
@@ -91,7 +96,7 @@ export default async function TodayPage() {
           >
             <ChairDay
               items={live}
-              chairs={chairs}
+              chairs={withVisitHolders(chairs, live, (item) => item.chair)}
               opensAt={opensAt}
               closesAt={closesAt}
               timezone={timezone}

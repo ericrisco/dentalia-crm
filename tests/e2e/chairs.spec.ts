@@ -65,3 +65,51 @@ test("rooms are listed in number order and can be reordered with the keyboard", 
   // At the bottom Move down no longer works, so focus goes to Move up of the same room.
   await expect(page.getByRole("button", { name: "Move up: Gabinete 10 · Ortodoncia" })).toBeFocused();
 });
+
+// Here, not in agenda.spec.ts: switching a room off must not race with the reorder above, and Ana switches it back on.
+test("a room switched off still shows its visits on the agenda", async ({ page }) => {
+  const grid = page.getByRole("region", { name: "Agenda by time" });
+  const cards = grid.locator('a[href^="/agenda/"]:not([href^="/agenda/new"])');
+  const roomCount = grid.locator('div:has(> div > p[title^="Gabinete 3"]) > p');
+  const visits = async () => Number((await page.locator("div:has(> h1) + p").innerText()).split(" ")[0]);
+  // A recent day on which Gabinete 3 has visits.
+  await page.goto("/agenda?view=chair");
+  for (let i = 0; i < 14 && (await roomCount.innerText()).startsWith("No"); i++) {
+    await page.getByRole("link", { name: "Previous day" }).click();
+    await page.waitForURL(/date=/);
+  }
+  const url = page.url();
+  const held = Number((await roomCount.innerText()).split(" ")[0]);
+  expect(held).toBeGreaterThan(0);
+
+  const switchRoom = async (on: boolean) => {
+    await page.goto("/settings/rooms");
+    await page
+      .getByRole("listitem")
+      .filter({ hasText: "Gabinete 3" })
+      .getByRole("button", { name: "Edit" })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("In use").setChecked(on);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await switchRoom(false);
+  try {
+    await page.goto(url);
+    await expect(grid.locator('div:has(> p[title^="Gabinete 3"])').getByText("Inactive")).toBeVisible();
+    expect(short(await grid.locator('p[title^="Gabinete"]').allInnerTexts()).at(-1)).toBe("Gabinete 3");
+    await expect(roomCount).toHaveText(`${held} visit${held === 1 ? "" : "s"}`);
+    await expect(cards).toHaveCount(await visits());
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const section = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: /Gabinete 3/ }) });
+    await expect(section.getByRole("heading")).toContainText("Inactive");
+    await expect(section.getByRole("listitem")).toHaveCount(held);
+    await page.setViewportSize({ width: 1440, height: 900 });
+  } finally {
+    await switchRoom(true);
+  }
+});

@@ -6,13 +6,18 @@ import {
   bookAppointment,
   findSlots,
   listAppointments,
+  listChairs,
+  listProfessionals,
   rescheduleAppointment,
   setAppointmentStatus,
+  withVisitHolders,
 } from "@/server/modules/agenda";
+import { saveChair } from "@/server/modules/clinic";
 import { createPatient, findPatient } from "@/server/modules/patients";
 import { listLapsed, listRecall, saveRecall } from "@/server/modules/recall";
 import { completeTask, createTask, listTasks, postponeTask } from "@/server/modules/tasks";
 import { addNote, patientNotes, timeline } from "@/server/modules/timeline";
+import { setUserActive } from "@/server/modules/users";
 import { at, makeCadence, makeCatalogue, makeTeam, testDatabase } from "../support/db";
 import { refuses } from "../support/expect";
 
@@ -237,5 +242,51 @@ describe("notes and timeline", () => {
     ]);
     expect(first.items[0]!.body).toBe("n24");
     expect(new Set([...first.items, ...second.items].map((item) => item.id)).size).toBe(26);
+  });
+});
+
+describe("day columns", () => {
+  it("keep the visits of a room or professional that was switched off", async () => {
+    const other = await makeTeam(db);
+    const patient = await createPatient(other.receptionist, { firstName: "Column", lastName: "Patient" });
+    const dentistId = other.dentist.actor.userId!;
+    const slot = {
+      patientId: patient.id,
+      type: "treatment" as const,
+      day: "2026-03-10",
+      durationMinutes: 30,
+    };
+    await bookAppointment(other.receptionist, {
+      ...slot,
+      chairId: other.chair.id,
+      professionalId: dentistId,
+      time: "10:00",
+    });
+    await bookAppointment(other.receptionist, {
+      ...slot,
+      chairId: other.chair2.id,
+      professionalId: other.external.actor.userId!,
+      time: "10:00",
+    });
+    await saveChair(other.manager, other.chair.id, { name: "Room 1", isActive: false });
+    await setUserActive(other.manager, dentistId, false);
+
+    const [chairs, professionals, shown] = await Promise.all([
+      listChairs(other.receptionist),
+      listProfessionals(other.receptionist),
+      listAppointments(other.receptionist, { from: "2026-03-10", to: "2026-03-10" }),
+    ]);
+    const rooms = withVisitHolders(chairs, shown, (item) => item.chair);
+    expect(rooms.map((room) => [room.name, room.inactive])).toEqual([
+      ["Room 2", false],
+      ["Room 1", true],
+    ]);
+    const people = withVisitHolders(professionals, shown, (item) => item.professional);
+    expect(people.filter((person) => person.inactive).map((person) => person.id)).toEqual([dentistId]);
+    expect(people.at(-1)!.id).toBe(dentistId);
+    expect(shown.every((item) => people.some((person) => person.id === item.professional.id))).toBe(true);
+
+    // A day with no visit of theirs looks as before.
+    expect(withVisitHolders(chairs, [], (item) => item.chair)).toEqual([{ ...chairs[0], inactive: false }]);
   });
 });
