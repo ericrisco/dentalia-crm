@@ -59,14 +59,26 @@ function dueCondition(due: TaskFilters["due"], day: string): SQL | undefined {
 export async function listTasks(ctx: Ctx, filters: TaskFilters, limit = v.PAGE_SIZE) {
   authorize(ctx, "tasks:read");
   const day = today(ctx.clinic.timezone, ctx.now());
-  const scope = and(
-    eq(t.tasks.clinicId, ctx.clinic.id),
-    ownTask(ctx),
-    filters.owner === "mine" ? mine(ctx) : undefined,
-  );
+  // "Everyone" is the clinic under the person's own task permissions; "Mine" narrows it further.
+  const teamScope = and(eq(t.tasks.clinicId, ctx.clinic.id), ownTask(ctx));
+  const scope = and(teamScope, filters.owner === "mine" ? mine(ctx) : undefined);
   const where = and(scope, dueCondition(filters.due, day));
   const buckets = ["today", "overdue", "week", "later", "done"] as const;
-  const [rows, [counts]] = await Promise.all([
+  const countBuckets = async (over: SQL | undefined) => {
+    const [counts] = await ctx.db
+      .select(
+        Object.fromEntries(
+          buckets.map((b) => [
+            b,
+            sql<number>`count(*) filter (where ${dueCondition(b, day)})`.mapWith(Number),
+          ]),
+        ) as Record<(typeof buckets)[number], SQL<number>>,
+      )
+      .from(t.tasks)
+      .where(over);
+    return counts ?? { today: 0, overdue: 0, week: 0, later: 0, done: 0 };
+  };
+  const [rows, totals, team] = await Promise.all([
     ctx.db
       .select({
         task: t.tasks,
@@ -88,24 +100,24 @@ export async function listTasks(ctx: Ctx, filters: TaskFilters, limit = v.PAGE_S
       .orderBy(filters.due === "done" ? desc(t.tasks.completedAt) : asc(t.tasks.dueOn), asc(t.tasks.id))
       .limit(limit)
       .offset((filters.page - 1) * limit),
-    ctx.db
-      .select(
-        Object.fromEntries(
-          buckets.map((b) => [
-            b,
-            sql<number>`count(*) filter (where ${dueCondition(b, day)})`.mapWith(Number),
-          ]),
-        ) as Record<(typeof buckets)[number], SQL<number>>,
-      )
-      .from(t.tasks)
-      .where(scope),
+    countBuckets(scope),
+    // What "Everyone" would count, so an empty "Mine" tab can say the team still has work there.
+    filters.owner === "mine" ? countBuckets(teamScope) : null,
   ]);
-  const totals = counts ?? { today: 0, overdue: 0, week: 0, later: 0, done: 0 };
   const seesLeads = can(ctx, "leads:read");
   const visible = rows.map((row) => (seesLeads ? row : { ...row, lead: null }));
-  return { rows: hideMoney(ctx, visible), counts: totals, total: totals[filters.due] };
+  return { rows: hideMoney(ctx, visible), counts: totals, team, total: totals[filters.due] };
 }
 export type TaskRow = Awaited<ReturnType<typeof listTasks>>["rows"][number];
+
+/** How many tasks "Everyone" has in an open tab where the person has none of their own; 0 when there is nothing to point at. */
+export function teamOnlyCount(
+  filters: TaskFilters,
+  tasks: Pick<Awaited<ReturnType<typeof listTasks>>, "counts" | "team">,
+): number {
+  if (filters.owner !== "mine" || filters.due === "done" || tasks.counts[filters.due] > 0) return 0;
+  return tasks.team?.[filters.due] ?? 0;
+}
 
 export async function openTasksFor(
   ctx: Ctx,

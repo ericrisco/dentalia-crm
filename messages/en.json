@@ -508,7 +508,9 @@
     "doneOn": "Done {date}",
     "fromCadence": "Automatic follow-up",
     "openTitle": "Open tasks",
-    "openNone": "No open tasks."
+    "openNone": "No open tasks.",
+    "teamHas": "{count, plural, one {The team has # task in this tab.} other {The team has # tasks in this tab.}}",
+    "seeEveryone": "See everyone's tasks"
   },
   "timeline": {
     "title": "History",

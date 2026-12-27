@@ -11,7 +11,14 @@ import {
 } from "@/server/modules/agenda";
 import { createPatient, findPatient } from "@/server/modules/patients";
 import { listLapsed, listRecall, saveRecall } from "@/server/modules/recall";
-import { completeTask, createTask, listTasks, postponeTask } from "@/server/modules/tasks";
+import {
+  completeTask,
+  createTask,
+  listTasks,
+  postponeTask,
+  type TaskFilters,
+  teamOnlyCount,
+} from "@/server/modules/tasks";
 import { addNote, patientNotes, timeline } from "@/server/modules/timeline";
 import { at, makeCadence, makeCatalogue, makeTeam, testDatabase } from "../support/db";
 import { refuses } from "../support/expect";
@@ -193,6 +200,58 @@ describe("tasks", () => {
     expect(
       (await listTasks(team.coordinator, { owner: "mine", due: "done", page: 1 })).rows[0]!.task.outcome,
     ).toContain("Monday");
+  });
+
+  it("tells someone with none of their own how many the team has in the tab", async () => {
+    const own = await makeTeam(db);
+    const filters = { due: "later", page: 1 } as const;
+    const empty = await listTasks(own.coordinator, { ...filters, owner: "mine" });
+    expect([empty.rows.length, empty.team?.later]).toEqual([0, 0]);
+
+    await createTask(own.receptionist, { title: "Call back later", dueOn: "2026-03-02" });
+    const one = await listTasks(own.coordinator, { ...filters, owner: "mine" });
+    const everyone = await listTasks(own.coordinator, { ...filters, owner: "all" });
+    expect([one.rows.length, one.counts.later, one.team?.later]).toEqual([0, 0, 1]);
+    expect(everyone.counts.later).toBe(1);
+    expect(everyone.team).toBeNull();
+
+    await createTask(own.receptionist, { title: "Send the X-ray later", dueOn: "2026-03-03" });
+    expect((await listTasks(own.coordinator, { ...filters, owner: "mine" })).team?.later).toBe(2);
+
+    const scoped = await listTasks(own.external, { ...filters, owner: "mine" });
+    expect(scoped.team?.later).toBe(0);
+    await createTask(own.external, {
+      title: "Check the splint later",
+      dueOn: "2026-03-04",
+      assignee: "role:hygienist",
+    });
+    const created = await listTasks(own.external, { ...filters, owner: "mine" });
+    expect([created.counts.later, created.team?.later]).toEqual([0, 1]);
+    expect(created.team?.later).toBe(
+      (await listTasks(own.external, { ...filters, owner: "all" })).counts.later,
+    );
+
+    const other = await makeTeam(db);
+    await createTask(other.receptionist, { title: "Another clinic later", dueOn: "2026-03-05" });
+    expect((await listTasks(own.coordinator, { ...filters, owner: "mine" })).team?.later).toBe(3);
+  });
+
+  it("points at the team only from an open Mine tab with none of my own", async () => {
+    const own = await makeTeam(db);
+    await createTask(own.receptionist, { title: "Team only later", dueOn: "2026-03-02" });
+    await createTask(own.coordinator, { title: "Done by me", dueOn: "2026-03-02" }).then((task) =>
+      completeTask(own.coordinator, task.id, "Called"),
+    );
+    const shown = async (filters: TaskFilters) =>
+      teamOnlyCount(filters, await listTasks(own.coordinator, filters));
+    expect(await shown({ owner: "mine", due: "later", page: 1 })).toBe(1);
+    expect(await shown({ owner: "mine", due: "today", page: 1 })).toBe(0);
+    expect(await shown({ owner: "all", due: "later", page: 1 })).toBe(0);
+    expect(await shown({ owner: "mine", due: "done", page: 1 })).toBe(0);
+
+    await createTask(own.coordinator, { title: "Mine later", dueOn: "2026-03-03" });
+    expect(await shown({ owner: "mine", due: "later", page: 1 })).toBe(0);
+    expect(await shown({ owner: "mine", due: "later", page: 5 })).toBe(0);
   });
 });
 

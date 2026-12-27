@@ -508,7 +508,9 @@
     "doneOn": "Hecha el {date}",
     "fromCadence": "Seguimiento automático",
     "openTitle": "Tareas abiertas",
-    "openNone": "No hay tareas abiertas."
+    "openNone": "No hay tareas abiertas.",
+    "teamHas": "{count, plural, one {El equipo tiene # tarea en esta pestaña.} other {El equipo tiene # tareas en esta pestaña.}}",
+    "seeEveryone": "Ver las de todos"
   },
   "timeline": {
     "title": "Historial",
