@@ -608,6 +608,8 @@ export const planLines = pgTable(
       .default("pending"),
     doneAt: instant("done_at"),
     doneBy: uuid("done_by"),
+    /** The line of an earlier version this one was copied from, so work done there reaches the copy. */
+    originLineId: uuid("origin_line_id"),
   },
   (t) => [
     unique("plan_lines_tenant_uq").on(t.clinicId, t.id),
@@ -615,6 +617,7 @@ export const planLines = pgTable(
     tenantFk("plan_lines_procedure_fk", t.clinicId, t.procedureId, () => procedures),
     tenantFk("plan_lines_price_list_fk", t.clinicId, t.priceListId, () => priceLists),
     tenantFk("plan_lines_done_by_fk", t.clinicId, t.doneBy, () => users),
+    tenantFk("plan_lines_origin_fk", t.clinicId, t.originLineId, (): { clinicId: Col; id: Col } => planLines),
     index("plan_lines_phase_idx").on(t.phaseId, t.position),
     check("plan_lines_quantity_ck", sql`${t.quantity} between 1 and 99`),
     check("plan_lines_discount_ck", sql`${t.discountBps} between 0 and 10000`),

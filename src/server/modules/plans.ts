@@ -670,9 +670,10 @@ export async function createNewVersion(ctx: Ctx, planId: string) {
           .returning();
         if (phase.lines.length === 0) continue;
         await w.db.insert(t.planLines).values(
-          phase.lines.map(({ id: _id, ...line }) => ({
+          phase.lines.map(({ id, ...line }) => ({
             ...line,
             phaseId: p!.id,
+            originLineId: line.originLineId ?? id,
             decision: line.doneAt ? line.decision : ("pending" as const),
           })),
         );
@@ -994,10 +995,31 @@ export async function setLineDone(ctx: Ctx, planId: string, lineId: string, done
     const line = (await acceptedLines(w, planId)).find((row) => row.id === lineId);
     if (!line) throw new AppError("not_found");
     if (Boolean(line.doneAt) === done) return;
+    const progress = done ? { doneAt: w.now(), doneBy: w.actor.userId } : { doneAt: null, doneBy: null };
+    await w.db.update(t.planLines).set(progress).where(eq(t.planLines.id, lineId));
+    // A version still in draft or presented carries a copy of this line: it must not lose the work when accepted.
+    const waiting = w.db
+      .select({ id: t.planPhases.id })
+      .from(t.planPhases)
+      .innerJoin(t.planAlternatives, eq(t.planAlternatives.id, t.planPhases.alternativeId))
+      .innerJoin(t.planVersions, eq(t.planVersions.id, t.planAlternatives.versionId))
+      .where(
+        and(
+          eq(t.planVersions.clinicId, w.clinic.id),
+          eq(t.planVersions.planId, planId),
+          inArray(t.planVersions.status, ["draft", "presented"]),
+        ),
+      );
     await w.db
       .update(t.planLines)
-      .set(done ? { doneAt: w.now(), doneBy: w.actor.userId } : { doneAt: null, doneBy: null })
-      .where(eq(t.planLines.id, lineId));
+      .set(progress)
+      .where(
+        and(
+          eq(t.planLines.clinicId, w.clinic.id),
+          eq(t.planLines.originLineId, line.originLineId ?? line.id),
+          inArray(t.planLines.phaseId, waiting),
+        ),
+      );
     w.audit({
       action: done ? "plan.line_done" : "plan.line_reopened",
       entity: "plan",

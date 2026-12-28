@@ -4,6 +4,7 @@ import { type Database, t } from "@/server/db";
 import { pgError } from "@/server/errors";
 import { bookAppointment, setAppointmentStatus } from "@/server/modules/agenda";
 import { planBoard } from "@/server/modules/boards";
+import { headline } from "@/server/modules/kpis";
 import { saveProcedure, setPrice } from "@/server/modules/catalogue";
 import { createPatient, listPatients } from "@/server/modules/patients";
 import {
@@ -306,6 +307,86 @@ describe("acceptance", () => {
     expect(detail.plan).toMatchObject({ stage: "in_treatment", acceptedCents: 120_000 });
     expect(detail.version.id).toBe(second.id);
     expect(detail.doneCents).toBe(120_000);
+  });
+
+  it("keeps work done on the version in force while a new version waits", async () => {
+    const d = await draft();
+    await d.line("implant", { tooth: 36 });
+    await d.line("cleaning");
+    await presentPlan(team.coordinator, d.plan.id, {});
+    const first = (await d.load()).version.alternatives[0]!;
+    const [implant, cleaning] = first.phases.flatMap((p) => p.lines);
+    await acceptPlan(team.coordinator, d.plan.id, {
+      alternativeId: first.id,
+      lineIds: [implant!.id, cleaning!.id],
+      evidence: "signature_on_paper",
+      channel: "in_person",
+      signerName: "Plan Patient",
+    });
+    await createNewVersion(team.dentist, d.plan.id);
+    const phaseId = (await getPlan(team.dentist, d.plan.id, 2)).version.alternatives[0]!.phases[0]!.id;
+    await saveLine(team.dentist, d.plan.id, null, {
+      phaseId,
+      procedureId: catalogue.whitening.id,
+      priceListId: catalogue.list.id,
+    });
+    const doneAt = "2031-03-10T10:00:00Z";
+    const march = { from: "2031-03-01", to: "2031-03-31" };
+    const copyOf = async (code: string) =>
+      (await getPlan(team.dentist, d.plan.id, 2)).version.alternatives[0]!.phases.flatMap(
+        (p) => p.lines,
+      ).find((l) => l.code === code)!;
+
+    await setLineDone(at(team.dentist, doneAt), d.plan.id, implant!.id, true);
+    expect(await copyOf(implant!.code)).toMatchObject({ doneAt: new Date(doneAt) });
+    await setLineDone(team.dentist, d.plan.id, implant!.id, false);
+    expect(await copyOf(implant!.code)).toMatchObject({ doneAt: null, doneBy: null });
+    await setLineDone(at(team.dentist, doneAt), d.plan.id, implant!.id, true);
+    expect((await headline(team.manager, march)).producedCents).toBe(implant!.totalCents);
+
+    await presentPlan(team.coordinator, d.plan.id, {});
+    const second = (await getPlan(team.dentist, d.plan.id, 2)).version.alternatives[0]!;
+    await acceptPlan(team.coordinator, d.plan.id, {
+      alternativeId: second.id,
+      lineIds: second.phases.flatMap((p) => p.lines).map((l) => l.id),
+      evidence: "email_reply",
+      channel: "email",
+      signerName: "Plan Patient",
+    });
+    expect(await copyOf(implant!.code)).toMatchObject({
+      doneAt: new Date(doneAt),
+      doneBy: team.dentist.actor.userId,
+      decision: "accepted",
+    });
+    expect((await d.load()).doneCents).toBe(implant!.totalCents);
+    expect((await headline(team.manager, march)).producedCents).toBe(implant!.totalCents);
+  });
+
+  it("copies done work only to the waiting versions of the same plan", async () => {
+    const { plan, accept, lines } = await presented();
+    await accept();
+    await createNewVersion(team.dentist, plan.id);
+    await presentPlan(team.coordinator, plan.id, {});
+    await createNewVersion(team.dentist, plan.id);
+    await presentPlan(team.coordinator, plan.id, {});
+    const other = await presented();
+    await other.accept();
+    await createNewVersion(team.dentist, other.plan.id);
+
+    await setLineDone(team.dentist, plan.id, lines[0]!.id, true);
+    const linesOf = async (planId: string, version: number) =>
+      (await getPlan(team.dentist, planId, version)).version.alternatives[0]!.phases.flatMap((p) => p.lines);
+    const [second, third, otherDraft] = await Promise.all([
+      linesOf(plan.id, 2),
+      linesOf(plan.id, 3),
+      linesOf(other.plan.id, 2),
+    ]);
+    expect((await getPlan(team.dentist, plan.id, 2)).version.status).toBe("superseded");
+    expect(second.map((l) => l.doneAt)).toEqual([null, null]);
+    expect(third.map((l) => Boolean(l.doneAt))).toEqual([true, false]);
+    expect(otherDraft.map((l) => l.doneAt)).toEqual([null, null]);
+    expect(third.map((l) => l.originLineId)).toEqual(lines.map((l) => l.id));
+    expect(second.map((l) => l.originLineId)).toEqual(lines.map((l) => l.id));
   });
 });
 
