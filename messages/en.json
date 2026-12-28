@@ -608,7 +608,9 @@
     "addNote": "Add a note",
     "noteAdded": "Note added",
     "assign": "Change owner",
-    "assigned": "Owner changed"
+    "assigned": "Owner changed",
+    "editTitle": "Edit lead",
+    "updated": "Lead updated"
   },
   "patients": {
     "count": "{count, plural, =0 {No patients} one {# patient} other {# patients}}",
@@ -1179,6 +1181,7 @@
       "consent_granted": "Recorded consent",
       "consent_withdrawn": "Recorded a withdrawal",
       "lead_created": "Created lead",
+      "lead_updated": "Edited lead",
       "lead_assigned": "Assigned lead",
       "lead_stage_changed": "Moved lead",
       "lead_converted": "Converted lead",

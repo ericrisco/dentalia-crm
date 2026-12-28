@@ -608,7 +608,9 @@
     "addNote": "Añadir nota",
     "noteAdded": "Nota añadida",
     "assign": "Cambiar responsable",
-    "assigned": "Responsable cambiado"
+    "assigned": "Responsable cambiado",
+    "editTitle": "Editar contacto",
+    "updated": "Contacto actualizado"
   },
   "patients": {
     "count": "{count, plural, =0 {Sin pacientes} one {# paciente} other {# pacientes}}",
@@ -1179,6 +1181,7 @@
       "consent_granted": "Registró un consentimiento",
       "consent_withdrawn": "Registró una retirada",
       "lead_created": "Creó un contacto",
+      "lead_updated": "Editó un contacto",
       "lead_assigned": "Asignó un contacto",
       "lead_stage_changed": "Movió un contacto",
       "lead_converted": "Convirtió un contacto",

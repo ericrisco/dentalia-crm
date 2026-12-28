@@ -1,4 +1,4 @@
-import { CalendarPlus } from "lucide-react";
+import { CalendarPlus, Pencil } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
@@ -32,7 +32,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function LeadPage({ params, searchParams }: PageProps<"/leads/[id]">) {
   const ctx = await requirePage("leads:read");
   const { id } = await params;
-  const page = pageSchema.parse((await searchParams).page);
+  const query = await searchParams;
+  const page = pageSchema.parse(query.page);
   const { lead, appointments, owner, referrer } = await orNotFound(getLead(ctx, id));
   const [t, nav, c, timelineT, tasksT, sources, interests, reasons, types, format, history, tasks, staff] =
     await Promise.all([
@@ -66,6 +67,13 @@ export default async function LeadPage({ params, searchParams }: PageProps<"/lea
         subtitle={`${interests(lead.interest)} · ${sources(lead.source)}`}
         back={<BackLink href="/leads" label={nav("leads")} />}
       >
+        {canWrite && lead.stage !== "converted" ? (
+          <Button asChild>
+            <Link href={`/leads/${id}/edit`}>
+              <Pencil aria-hidden /> {c("edit")}
+            </Link>
+          </Button>
+        ) : null}
         {canWrite && open ? (
           <>
             <MarkLost leadId={id} name={lead.name} />
@@ -97,6 +105,13 @@ export default async function LeadPage({ params, searchParams }: PageProps<"/lea
           </Button>
         ) : null}
       </PageHeader>
+      {query.updated === "1" ? (
+        <div className="mb-5">
+          <Notice tone="positive" role="status">
+            {t("updated")}
+          </Notice>
+        </div>
+      ) : null}
       {lead.stage === "new" && !lead.firstResponseAt ? (
         <div className="mb-5">
           <Notice tone={waitingMinutes > ctx.clinic.leadSlaMinutes ? "negative" : "warning"}>

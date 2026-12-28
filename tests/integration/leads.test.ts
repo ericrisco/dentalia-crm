@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { noRequest } from "@/server/context";
 import { type Database, t } from "@/server/db";
@@ -17,6 +17,7 @@ import {
   listLeads,
   logContact,
   moveLead,
+  updateLead,
   waitingLeads,
 } from "@/server/modules/leads";
 import { createPatient, findPatient } from "@/server/modules/patients";
@@ -252,5 +253,133 @@ describe("CSV import", () => {
       "csv_encoding",
     );
     expect(await names("Broken")).toEqual([]);
+  });
+});
+
+describe("editing a lead", () => {
+  const details = {
+    name: "Marta Quintana Sáez",
+    phone: "699 11 22 33",
+    email: "marta.quintana@example.test",
+    source: "instagram",
+    interest: "orthodontics",
+    campaign: "aligners-spring",
+    preferredLocale: "en",
+  } as const;
+  const ids = async (q: string) =>
+    (await listLeads(team.receptionist, { q, page: 1 })).rows.map((row) => row.lead.id);
+  const counts = async (leadId: string) => ({
+    attempts: await db.$count(t.contactAttempts, eq(t.contactAttempts.leadId, leadId)),
+    tasks: await db.$count(t.tasks, eq(t.tasks.leadId, leadId)),
+    visits: await db.$count(t.appointments, eq(t.appointments.leadId, leadId)),
+  });
+  const audits = (leadId: string) =>
+    db
+      .select()
+      .from(t.auditLog)
+      .where(and(eq(t.auditLog.entityId, leadId), eq(t.auditLog.action, "lead.updated")));
+
+  it("corrects the details and keeps everything else", async () => {
+    const lead = await newLead({ message: "Quiero información", marketingConsent: true });
+    await logContact(team.receptionist, lead.id, { channel: "phone", outcome: "reached" });
+    await book(lead.id, "13:00");
+    const before = await findLead(team.receptionist, lead.id);
+    const linked = await counts(lead.id);
+    await updateLead(team.coordinator, lead.id, details);
+    const after = await findLead(team.receptionist, lead.id);
+    expect(after).toMatchObject({ ...details, phoneNormalized: "34699112233" });
+    for (const key of [
+      "createdAt",
+      "firstResponseAt",
+      "stage",
+      "stageChangedAt",
+      "ownerId",
+      "referrerPatientId",
+      "message",
+      "marketingConsent",
+      "externalId",
+      "gclid",
+      "fbclid",
+    ] as const)
+      expect(after[key], key).toEqual(before[key]);
+    expect(await counts(lead.id)).toEqual(linked);
+    expect(await ids("Quintana")).toContain(lead.id);
+    expect(await ids("69911")).toContain(lead.id);
+    expect(await ids(before.phone!)).not.toContain(lead.id);
+
+    const [audit, ...more] = await audits(lead.id);
+    expect(more).toHaveLength(0);
+    expect(audit!.changes).toEqual({
+      name: "changed",
+      phone: "changed",
+      phoneNormalized: "changed",
+      email: "changed",
+      interest: "changed",
+      source: { from: "google_ads", to: "instagram" },
+      campaign: { from: "implants-winter", to: "aligners-spring" },
+      preferredLocale: { from: "es-ES", to: "en" },
+    });
+    const serialized = JSON.stringify(audit);
+    for (const value of [before.name, before.phone!, details.name, details.phone, details.email, "699112233"])
+      expect(serialized).not.toContain(value);
+  });
+
+  it("records an entry with no changes when nothing changed", async () => {
+    const lead = await newLead();
+    await updateLead(team.receptionist, lead.id, {
+      name: lead.name,
+      phone: lead.phone,
+      source: lead.source,
+      campaign: lead.campaign,
+    });
+    const rows = await audits(lead.id);
+    expect(rows.map((row) => row.changes)).toEqual([{}]);
+  });
+
+  it("needs a phone or an email, and writes nothing without them", async () => {
+    const lead = await newLead();
+    const error = await updateLead(team.receptionist, lead.id, { ...details, phone: "", email: "" }).catch(
+      (e: unknown) => e,
+    );
+    expect(JSON.stringify(error)).toContain("phone_or_email");
+    expect((error as { issues: { path: string[] }[] }).issues[0]!.path).toEqual(["phone"]);
+    expect(await findLead(team.receptionist, lead.id)).toEqual(lead);
+    expect(await audits(lead.id)).toHaveLength(0);
+  });
+
+  it("refuses a converted lead", async () => {
+    const lead = await newLead();
+    await convertLead(team.receptionist, lead.id, {});
+    const before = await findLead(team.receptionist, lead.id);
+    await refuses(updateLead(team.receptionist, lead.id, details), "lead_closed");
+    expect(await findLead(team.receptionist, lead.id)).toEqual(before);
+  });
+
+  it("does not find another clinic's lead", async () => {
+    const other = await makeTeam(db);
+    const theirs = await createLead(other.receptionist, {
+      name: "Otra Clínica",
+      phone: "611223344",
+      source: "walk_in",
+    });
+    await refuses(updateLead(team.receptionist, theirs.id, details), "not_found");
+    expect(await findLead(other.receptionist, theirs.id)).toEqual(theirs);
+  });
+
+  it("is refused to a dentist, who only reads leads", async () => {
+    const lead = await newLead();
+    await refuses(updateLead(team.dentist, lead.id, details), "forbidden");
+    expect(await findLead(team.receptionist, lead.id)).toEqual(lead);
+  });
+
+  it("lets a lost lead be corrected, and it stays lost", async () => {
+    const lead = await newLead();
+    await moveLead(team.receptionist, lead.id, { stage: "lost", lostReason: "unreachable" });
+    await updateLead(team.manager, lead.id, { ...details, phone: "699 44 55 66" });
+    expect(await findLead(team.receptionist, lead.id)).toMatchObject({
+      stage: "lost",
+      lostReason: "unreachable",
+      phone: "699 44 55 66",
+    });
   });
 });
