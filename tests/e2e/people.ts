@@ -2,8 +2,8 @@ import { type Browser, type Page } from "@playwright/test";
 import { DEMO_PASSWORD, STAFF } from "../../src/server/db/seed/data";
 
 export const PASSWORD = DEMO_PASSWORD;
-export type Person = "javier" | "ana" | "marta" | "rocio" | "laura" | "pilar" | "elena";
-export const PEOPLE: Person[] = ["javier", "ana", "marta", "rocio", "laura", "pilar", "elena"];
+export type Person = "javier" | "ana" | "marta" | "rocio" | "laura" | "pilar" | "elena" | "tomas";
+export const PEOPLE: Person[] = ["javier", "ana", "marta", "rocio", "laura", "pilar", "elena", "tomas"];
 export const emailOf = (person: Person) => STAFF.find((row) => row.key === person)!.email;
 export const session = (person: Person) => `test-results/sessions/${person}.json`;
 

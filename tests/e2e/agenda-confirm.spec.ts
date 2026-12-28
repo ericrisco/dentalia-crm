@@ -1,0 +1,121 @@
+import { expect, type Page, test } from "@playwright/test";
+import { pageAs, session, unique } from "./people";
+
+test.use({ storageState: session("rocio") });
+
+/** The number in the "not confirmed" line on Today, and the day it links to. */
+async function todayLine(page: Page) {
+  await page.goto("/");
+  const line = page.getByRole("link", {
+    name: /visits? tomorrow (is|are) not confirmed|Every visit tomorrow/,
+  });
+  const text = (await line.textContent()) ?? "";
+  const href = (await line.getAttribute("href")) ?? "";
+  const day = /date=(\d{4}-\d{2}-\d{2})$/.exec(href)?.[1];
+  expect(href, "the line links to the list").toMatch(/^\/agenda\/confirm\?date=\d{4}-\d{2}-\d{2}$/);
+  return { line, day: day!, count: Number(/^(\d+)/.exec(text)?.[1] ?? 0) };
+}
+
+const rows = (page: Page) => page.getByRole("list", { name: /Visits to confirm/ }).getByRole("listitem");
+
+test("reception confirms tomorrow's visits from Today", async ({ page }) => {
+  const surname = `Confirm${unique()}`;
+  const phone = `7${Date.now().toString().slice(-8)}`;
+  await page.goto("/patients/new");
+  await page.getByLabel("First name").fill("Nora");
+  await page.getByLabel("Last names").fill(surname);
+  await page.getByLabel("Phone").fill(phone);
+  await page.getByRole("button", { name: "Create record" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Nora ${surname}` })).toBeVisible();
+  const patientId = page.url().split("/").pop();
+
+  const { day: tomorrow } = await todayLine(page);
+  await page.goto(`/agenda/new?patient=${patientId}&date=${tomorrow}`);
+  await page.getByLabel("Professional").selectOption({ label: "Dra. Elena Sanchis" });
+  await page.getByText("Next free slots").waitFor();
+  await page.getByRole("group", { name: "Next free slots" }).getByRole("button").first().click();
+  await expect(page.getByLabel("Date")).toHaveValue(tomorrow);
+  const time = await page.getByLabel("Time").inputValue();
+  const room = await page.getByLabel("Room").locator("option:checked").textContent();
+  await page.getByRole("button", { name: "Book visit" }).click();
+  await expect(page.getByText("Booked", { exact: true }).first()).toBeVisible();
+
+  const before = await todayLine(page);
+  expect(before.count).toBeGreaterThan(0);
+  await before.line.click();
+  await expect(page).toHaveURL(`/agenda/confirm?date=${tomorrow}`);
+  await expect(page.getByRole("heading", { level: 1, name: /Visits to confirm/ })).toBeVisible();
+  await expect(rows(page)).toHaveCount(before.count);
+  const row = rows(page).filter({ hasText: surname });
+  await expect(row).toContainText(time);
+  await expect(row.getByRole("link", { name: `Nora ${surname}` })).toBeVisible();
+  await expect(row.getByRole("link", { name: phone })).toHaveAttribute("href", `tel:${phone}`);
+  await expect(row).toContainText("Dra. Elena Sanchis");
+  await expect(row).toContainText(room!);
+  await expect(row).toContainText("Phone");
+
+  // The keyboard goes through name, phone, Confirm and Cancel.
+  await row.getByRole("link", { name: `Nora ${surname}` }).focus();
+  await page.keyboard.press("Tab");
+  await expect(row.getByRole("link", { name: phone })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(row.getByRole("button", { name: /^Confirm/ })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(row.getByRole("button", { name: /^Cancel/ })).toBeFocused();
+
+  await row.getByRole("button", { name: /^Confirm/ }).click();
+  await expect(page.getByText("Visit confirmed")).toBeVisible();
+  await expect(rows(page).filter({ hasText: surname })).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(before.count - 1);
+  // Focus lands on the next row or on the title, never on the page body.
+  await expect(page.locator("body")).not.toBeFocused();
+  await expect(page.locator(":focus")).toBeVisible();
+
+  expect((await todayLine(page)).count).toBe(before.count - 1);
+
+  await page.goto(`/agenda/confirm?date=${tomorrow}`);
+  await page.getByRole("link", { name: "Next day" }).click();
+  await expect(page).not.toHaveURL(`/agenda/confirm?date=${tomorrow}`);
+  await expect(page).toHaveURL(/\/agenda\/confirm\?date=\d{4}-\d{2}-\d{2}$/);
+  await page.getByRole("link", { name: "Tomorrow", exact: true }).click();
+  await expect(page).toHaveURL(`/agenda/confirm?date=${tomorrow}`);
+});
+
+test("the visiting dentist sees only their own visits, without buttons", async ({ browser }) => {
+  const page = await pageAs(browser, "tomas");
+  const { line, day, count } = await todayLine(page);
+  await line.click();
+  await expect(page).toHaveURL(`/agenda/confirm?date=${day}`);
+  await expect(page.getByRole("button", { name: /^Confirm|^Cancel/ })).toHaveCount(0);
+  if (count === 0) {
+    await expect(page.getByText(/No visits waiting for confirmation on/)).toBeVisible();
+    await expect(
+      page.getByRole("main").getByRole("link", { name: "Open that day in the agenda" }),
+    ).toHaveAttribute("href", `/agenda?date=${day}`);
+  } else {
+    await expect(rows(page)).toHaveCount(count);
+    for (const row of await rows(page).all()) await expect(row).toContainText("Dr. Tomás Rueda");
+  }
+});
+
+test("the list fits a phone with large buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { line } = await todayLine(page);
+  await line.click();
+  await expect(page.getByRole("heading", { level: 1, name: /Visits to confirm/ })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+  for (const button of await page.getByRole("button", { name: /^Confirm|^Cancel/ }).all())
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+test("the data protection officer cannot open the list", async ({ browser }) => {
+  const page = await pageAs(browser, "pilar");
+  await page.goto("/");
+  await expect(page.locator('a[href^="/agenda/confirm"]')).toHaveCount(0);
+  await page.goto("/agenda/confirm");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "You do not have access to this screen" }),
+  ).toBeVisible();
+});

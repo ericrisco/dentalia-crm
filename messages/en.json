@@ -991,6 +991,22 @@
       "no_show": "Did not come",
       "cancelled": "Cancel",
       "late_cancelled": "Cancel late"
+    },
+    "confirmList": {
+      "title": "Visits to confirm",
+      "heading": "Visits to confirm, {day}",
+      "subtitle": "{count, plural, =0 {Nothing waiting} one {# visit waiting for confirmation} other {# visits waiting for confirmation}}",
+      "emptyTitle": "No visits waiting for confirmation on {day}",
+      "emptyBody": "Every visit booked for that day is confirmed, or nothing is booked yet.",
+      "openAgenda": "Open that day in the agenda",
+      "tomorrow": "Tomorrow",
+      "day": "Day",
+      "show": "Show",
+      "noPhone": "No phone",
+      "confirmed": "Visit confirmed",
+      "cancelled": "Visit cancelled",
+      "confirmLabel": "Confirm the visit of {name}",
+      "cancelLabel": "Cancel the visit of {name}"
     }
   },
   "recall": {

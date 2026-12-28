@@ -991,6 +991,22 @@
       "no_show": "No ha venido",
       "cancelled": "Cancelar",
       "late_cancelled": "Cancelar tarde"
+    },
+    "confirmList": {
+      "title": "Citas por confirmar",
+      "heading": "Citas por confirmar, {day}",
+      "subtitle": "{count, plural, =0 {Nada pendiente} one {# cita pendiente de confirmar} other {# citas pendientes de confirmar}}",
+      "emptyTitle": "No hay citas pendientes de confirmar el {day}",
+      "emptyBody": "Todas las citas de ese día están confirmadas, o aún no hay ninguna reservada.",
+      "openAgenda": "Abrir ese día en la agenda",
+      "tomorrow": "Mañana",
+      "day": "Día",
+      "show": "Ver",
+      "noPhone": "Sin teléfono",
+      "confirmed": "Cita confirmada",
+      "cancelled": "Cita cancelada",
+      "confirmLabel": "Confirmar la cita de {name}",
+      "cancelLabel": "Cancelar la cita de {name}"
     }
   },
   "recall": {

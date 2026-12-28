@@ -8,19 +8,28 @@ export function PageHeader({
   back,
   badge,
   children,
+  titleId,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
   back?: ReactNode;
   badge?: ReactNode;
   children?: ReactNode;
+  /** Lets a script move focus to the title, for example when the last row of a list goes. */
+  titleId?: string;
 }) {
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
       <div className="min-w-0">
         {back ? <div className="mb-1 text-sm">{back}</div> : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="first-letter:uppercase text-2xl font-semibold tracking-tight">{title}</h1>
+          <h1
+            id={titleId}
+            tabIndex={titleId ? -1 : undefined}
+            className="first-letter:uppercase text-2xl font-semibold tracking-tight"
+          >
+            {title}
+          </h1>
           {badge}
         </div>
         {subtitle ? <p className="mt-1 text-muted">{subtitle}</p> : null}

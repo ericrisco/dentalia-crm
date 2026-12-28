@@ -16,6 +16,7 @@ const SCREENS = [
   "/agenda",
   "/agenda?view=week",
   "/agenda/new",
+  "/agenda/confirm",
   "/recall",
   "/reports",
   "/drafts",
