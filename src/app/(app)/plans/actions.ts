@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { type FormState } from "@/lib/form-state";
 import { act, fields } from "@/server/action";
@@ -52,8 +53,16 @@ export const followupAction = async (id: string, _s: FormState, data: FormData) 
   act((ctx) => plans.setFollowup(ctx, id, data.get("nextFollowupOn")));
 export const paymentAction = async (id: string, _s: FormState, data: FormData) =>
   act((ctx) => plans.recordPayment(ctx, id, fields(data)));
-export const cancelPaymentAction = async (paymentId: string, _s: FormState, data: FormData) =>
-  act((ctx) => plans.cancelPayment(ctx, paymentId, fields(data)));
+export async function cancelPaymentAction(
+  paymentId: string,
+  _s: FormState,
+  data: FormData,
+): Promise<FormState> {
+  const result = await act((ctx) => plans.cancelPayment(ctx, paymentId, fields(data)));
+  // Somebody else cancelled it first: show the row as it is now.
+  if (result.status === "error" && result.code === "payment_cancelled") revalidatePath("/", "layout");
+  return result;
+}
 export const financingAction = async (id: string, _s: FormState, data: FormData) =>
   act((ctx) =>
     plans.addFinancing(ctx, id, {

@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import * as actions from "@/app/(app)/plans/actions";
 import { CHANNELS, PAYMENT_METHODS, PLAN_LOST_REASONS } from "@/lib/domain";
+import { type FormState } from "@/lib/form-state";
 import { amountInput, formatMoney } from "@/lib/money";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -17,8 +18,10 @@ import {
   SubmitButton,
   TextareaField,
   TextField,
+  useErrorText,
   useFormState,
 } from "../ui/form";
+import { useToast } from "../ui/toast";
 
 const EVIDENCE = ["signature_on_paper", "checkbox_in_clinic", "email_reply", "deposit_paid"] as const;
 type Person = { id: string; name: string };
@@ -447,23 +450,32 @@ export function CancelPayment({
   amount: string;
 }) {
   const t = useTranslations("plans");
+  const toast = useToast();
+  const errorText = useErrorText();
+  // Already cancelled by somebody else: the refreshed row drops this dialog, so say it before that happens.
+  const cancel = async (state: FormState, data: FormData) => {
+    const result = await actions.cancelPaymentAction(paymentId, state, data);
+    if (result.status === "error" && result.code === "payment_cancelled")
+      toast(errorText(result) ?? "", "negative");
+    return result;
+  };
   return (
     <Dialog
       title={t("cancelPayment")}
       description={t("cancelPaymentHint")}
       trigger={
-        <Button size="sm" variant="ghost">
+        <Button size="sm" variant="ghost" aria-label={t("cancelPaymentOf", { amount, date })}>
           {t("cancelPayment")}
         </Button>
       }
     >
-      <ActionForm action={actions.cancelPaymentAction.bind(null, paymentId)} success={t("paymentCancelled")}>
+      <ActionForm action={cancel} success={t("paymentCancelled")}>
         <p>
           {date} <span className="text-muted">· {method}</span> · {amount}
         </p>
         <TextareaField name="reason" label={t("cancelReason")} maxLength={500} />
         <FormFooter>
-          <SubmitButton>{t("cancelPayment")}</SubmitButton>
+          <SubmitButton variant="danger">{t("cancelPayment")}</SubmitButton>
         </FormFooter>
       </ActionForm>
     </Dialog>

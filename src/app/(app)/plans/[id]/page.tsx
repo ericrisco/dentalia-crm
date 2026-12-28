@@ -456,7 +456,7 @@ async function Money({
           <ul className="mt-3 divide-y divide-rule border-t border-rule">
             {payments.map((payment) => (
               <li key={payment.id} className="flex justify-between gap-3 py-2">
-                <span>
+                <span className="min-w-0 break-words">
                   {format.day(payment.receivedOn)}{" "}
                   <span className="text-muted">· {methods(payment.method)}</span>
                   {payment.note ? <span className="block text-sm text-muted">{payment.note}</span> : null}
@@ -472,7 +472,10 @@ async function Money({
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1">
                   {payment.cancelledAt ? (
-                    <s className="text-muted">{format.money(payment.amountCents)}</s>
+                    <s className="text-muted">
+                      <span className="sr-only">{t("paymentCancelledTag")} </span>
+                      {format.money(payment.amountCents)}
+                    </s>
                   ) : (
                     <span>{format.money(payment.amountCents)}</span>
                   )}
