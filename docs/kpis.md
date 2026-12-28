@@ -25,7 +25,7 @@ formula, change this page in the same commit.
 | **First visits kept**    | First visits attended ÷ (attended + no-show + late cancellation)                                                            |
 | **Accepted and started** | Plans accepted in the period with at least one treatment done ÷ plans accepted in the period                                |
 | **Work done**            | Price of the accepted treatments marked as done in the period                                                               |
-| **Collected**            | Payments received in the period, by date received                                                                           |
+| **Collected**            | Payments received in the period, by date received, without cancelled ones                                                   |
 | **No-show rate**         | No-shows ÷ (attended + no-shows), all kinds of visit                                                                        |
 | **Check-ups up to date** | Active check-up schedules not overdue ÷ all active ones, for patients who are not archived. Today's value, not the period's |
 

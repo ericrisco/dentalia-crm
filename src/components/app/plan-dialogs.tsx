@@ -435,6 +435,41 @@ export function RecordPayment({
   );
 }
 
+export function CancelPayment({
+  paymentId,
+  date,
+  method,
+  amount,
+}: {
+  paymentId: string;
+  date: string;
+  method: string;
+  amount: string;
+}) {
+  const t = useTranslations("plans");
+  return (
+    <Dialog
+      title={t("cancelPayment")}
+      description={t("cancelPaymentHint")}
+      trigger={
+        <Button size="sm" variant="ghost">
+          {t("cancelPayment")}
+        </Button>
+      }
+    >
+      <ActionForm action={actions.cancelPaymentAction.bind(null, paymentId)} success={t("paymentCancelled")}>
+        <p>
+          {date} <span className="text-muted">· {method}</span> · {amount}
+        </p>
+        <TextareaField name="reason" label={t("cancelReason")} maxLength={500} />
+        <FormFooter>
+          <SubmitButton>{t("cancelPayment")}</SubmitButton>
+        </FormFooter>
+      </ActionForm>
+    </Dialog>
+  );
+}
+
 export function RequestFinancing({ planId, pending }: { planId: string; pending: number }) {
   const t = useTranslations("plans");
   const locale = useLocale();
