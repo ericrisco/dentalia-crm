@@ -63,6 +63,57 @@ test("from the first call to an accepted quote", async ({ page: reception, brows
     await expect(coordinator.getByText(new RegExp(`Accepted in part on .* by ${name}`))).toBeVisible();
   });
 
+  await test.step("reception records two payments", async () => {
+    await reception.goto(planUrl);
+    for (const amount of ["100", "200"]) {
+      await reception.getByRole("button", { name: "Record payment" }).click();
+      const dialog = reception.getByRole("dialog");
+      await dialog.getByLabel("Amount (€)").fill(amount);
+      await dialog.getByLabel("Method").selectOption("card");
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toBeHidden();
+    }
+    // Each row's button says which payment it cancels.
+    await expect(reception.getByRole("button", { name: /^Cancel payment of €100.* on / })).toHaveCount(1);
+    await expect(reception.getByRole("button", { name: /^Cancel payment of €200.* on / })).toHaveCount(1);
+  });
+
+  await test.step("a payment cancelled by somebody else shows as cancelled in a dialog left open", async () => {
+    await reception.getByRole("button", { name: /^Cancel payment of €100/ }).click();
+    const stale = reception.getByRole("dialog");
+    await stale.getByLabel("Reason").fill("typed twice");
+    const confirm = stale.getByRole("button", { name: "Cancel payment" });
+    await expect(confirm).toHaveClass(/text-negative/);
+    await expect(confirm).not.toHaveClass(/bg-primary/);
+
+    await coordinator.goto(planUrl);
+    await coordinator.getByRole("button", { name: /^Cancel payment of €100/ }).click();
+    const dialog = coordinator.getByRole("dialog");
+    await dialog.getByLabel("Reason").fill("x".repeat(300));
+    await dialog.getByRole("button", { name: "Cancel payment" }).click();
+    await expect(coordinator.getByRole("status").getByText("Payment cancelled")).toBeVisible();
+
+    await confirm.click();
+    await expect(reception.getByRole("status").getByText("This payment is already cancelled.")).toBeVisible();
+    await expect(reception.getByRole("button", { name: /^Cancel payment of €100/ })).toHaveCount(0);
+    await expect(reception.getByRole("button", { name: /^Cancel payment of €200/ })).toHaveCount(1);
+  });
+
+  await test.step("the cancelled row names who cancelled it and fits on a phone", async () => {
+    const row = reception.getByRole("listitem").filter({ has: reception.locator("s") });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Cancelled by Marta Ferrer");
+    await expect(row.locator("s")).toContainText("Cancelled");
+    await expect(row.locator("s")).toContainText("€100");
+    await expect(row.getByRole("button")).toHaveCount(0);
+
+    await reception.setViewportSize({ width: 390, height: 844 });
+    const box = (await row.locator("s").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(await reception.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
   await test.step("the printed quote is ready for the patient", async () => {
     await coordinator.goto(planUrl.replace("/plans/", "/quote/"));
     await expect(coordinator.getByText(name).first()).toBeVisible();

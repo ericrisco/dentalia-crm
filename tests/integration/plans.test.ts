@@ -756,6 +756,43 @@ describe("cancelling a payment", () => {
       )?.constraint,
     ).toBe("payments_cancel_ck");
   });
+
+  it("refuses a payment cancelled by somebody but with no reason", async () => {
+    const { payment } = await paid();
+    const insert = db.insert(t.payments).values({
+      clinicId: team.clinic.id,
+      patientId: payment.patientId,
+      planId: payment.planId,
+      method: "card",
+      amountCents: 100,
+      receivedOn: "2026-01-14",
+      recordedBy: team.receptionist.actor.userId!,
+      cancelledAt: new Date(),
+      cancelledBy: team.manager.actor.userId!,
+    });
+    expect(
+      pgError(
+        await insert.then(
+          () => null,
+          (e: unknown) => e,
+        ),
+      )?.constraint,
+    ).toBe("payments_cancel_ck");
+  });
+
+  it("names who cancelled the payment, not who recorded it", async () => {
+    const { load, payment } = await paid();
+    expect(payment.recordedBy).toBe(team.receptionist.actor.userId);
+    await cancelPayment(team.manager, payment.id, { reason: "wrong plan" });
+    expect((await load()).payments[0]).toMatchObject({
+      cancelledBy: team.manager.actor.userId,
+      cancelledByName: team.manager.actor.name,
+    });
+  });
+
+  it("does not find a payment by an id that is not one", async () => {
+    await refuses(cancelPayment(team.receptionist, "not-a-uuid", { reason: "x" }), "not_found");
+  });
 });
 
 describe("the plan board", () => {
