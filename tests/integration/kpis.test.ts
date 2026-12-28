@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { type Ctx } from "@/server/context";
 import { type Database, t } from "@/server/db";
+import { bookAppointment, setAppointmentStatus } from "@/server/modules/agenda";
 import {
   acceptanceByBand,
   bySource,
@@ -13,8 +14,9 @@ import {
   recallCompliance,
   saveSpend,
 } from "@/server/modules/kpis";
+import { convertLead, createLead, logContact } from "@/server/modules/leads";
 import { createPatient } from "@/server/modules/patients";
-import { makeTeam, testDatabase } from "../support/db";
+import { at, makeTeam, testDatabase } from "../support/db";
 import { refuses } from "../support/expect";
 
 /* A small fixture whose answers can be worked out by hand from docs/kpis.md. */
@@ -241,6 +243,63 @@ describe("breakdowns", () => {
       acceptedCents: 150_000,
       spendCents: null,
       cacCents: null,
+    });
+  });
+  it("follow a lead converted before its first visit was booked from the patient's record", async () => {
+    const team = await makeTeam(db);
+    await saveSpend(team.manager, { source: "google_ads", month: "2026-01", amount: "300" });
+    const lead = await createLead(team.receptionist, {
+      name: "Iker Sanz",
+      phone: "611000001",
+      source: "google_ads",
+    });
+    await logContact(team.receptionist, lead.id, { channel: "phone", outcome: "reached" });
+    const patient = await convertLead(team.receptionist, lead.id, {});
+    const ads = async () => (await bySource(team.manager, january)).find((r) => r.source === "google_ads");
+    expect(await ads()).toMatchObject({ leads: 1, visits: 0, patients: 0, cacCents: null });
+    const { appointment } = await bookAppointment(team.receptionist, {
+      patientId: patient.id,
+      chairId: team.chair.id,
+      professionalId: team.dentist.actor.userId!,
+      type: "first_visit_free",
+      day: "2026-01-14",
+      time: "09:00",
+      durationMinutes: 30,
+    });
+    expect(await ads()).toMatchObject({ leads: 1, visits: 1, patients: 0, cacCents: null });
+    await setAppointmentStatus(team.receptionist, appointment.id, "attended");
+    expect(await ads()).toMatchObject({
+      leads: 1,
+      visits: 1,
+      patients: 1,
+      spendCents: 30_000,
+      cacCents: 30_000,
+    });
+  });
+  it("leave out the first visit an existing patient had before the lead arrived", async () => {
+    const team = await makeTeam(db);
+    const existing = await createPatient(team.receptionist, { firstName: "Olga", lastName: "Prieto" });
+    const before = at(team.receptionist, "2026-01-12T08:00:00Z");
+    const { appointment } = await bookAppointment(before, {
+      patientId: existing.id,
+      chairId: team.chair.id,
+      professionalId: team.dentist.actor.userId!,
+      type: "first_visit_free",
+      day: "2026-01-12",
+      time: "10:00",
+      durationMinutes: 30,
+    });
+    await setAppointmentStatus(at(team.receptionist, "2026-01-12T12:00:00Z"), appointment.id, "attended");
+    const lead = await createLead(team.receptionist, {
+      name: "Olga Prieto",
+      phone: "611000002",
+      source: "referral",
+    });
+    await convertLead(team.receptionist, lead.id, { patientId: existing.id });
+    expect((await bySource(team.manager, january)).find((r) => r.source === "referral")).toMatchObject({
+      leads: 1,
+      visits: 0,
+      patients: 0,
     });
   });
   it("explain what was lost and what is open", async () => {
