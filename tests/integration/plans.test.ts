@@ -7,6 +7,7 @@ import { planBoard } from "@/server/modules/boards";
 import { headline } from "@/server/modules/kpis";
 import { saveProcedure, setPrice } from "@/server/modules/catalogue";
 import { createPatient, listPatients } from "@/server/modules/patients";
+import { saveRecall } from "@/server/modules/recall";
 import {
   acceptPlan,
   activateAlternative,
@@ -424,6 +425,73 @@ describe("treatment and money", () => {
       .from(t.recallSchedules)
       .where(eq(t.recallSchedules.patientId, d.patient.id));
     expect(recall).toMatchObject({ type: "hygiene", dueOn: "2026-07-14", lastVisitOn: "2026-01-14" });
+  });
+
+  async function doneCleaning() {
+    const d = await draft();
+    await d.line("cleaning");
+    await presentPlan(team.coordinator, d.plan.id, {});
+    const alternative = (await d.load()).version.alternatives[0]!;
+    const lineId = alternative.phases[0]!.lines[0]!.id;
+    const done = async () => {
+      await acceptPlan(team.coordinator, d.plan.id, {
+        alternativeId: alternative.id,
+        lineIds: lineId,
+        evidence: "deposit_paid",
+        channel: "in_person",
+        signerName: "P",
+      });
+      await setLineDone(team.hygienist, d.plan.id, lineId, true);
+    };
+    const recalls = (patientId = d.patient.id) =>
+      db
+        .select()
+        .from(t.recallSchedules)
+        .where(eq(t.recallSchedules.patientId, patientId))
+        .orderBy(t.recallSchedules.type);
+    return { patient: d.patient, done, recalls };
+  }
+
+  it("keeps the patient's own recall interval when a hygiene act is done", async () => {
+    const d = await doneCleaning();
+    const other = await doneCleaning();
+    await saveRecall(team.hygienist, d.patient.id, {
+      type: "hygiene",
+      intervalMonths: 3,
+      dueOn: "2026-02-01",
+    });
+    await saveRecall(team.hygienist, d.patient.id, {
+      type: "perio_maintenance",
+      intervalMonths: 4,
+      dueOn: "2026-03-01",
+    });
+    await saveRecall(team.hygienist, other.patient.id, {
+      type: "hygiene",
+      intervalMonths: 9,
+      dueOn: "2026-05-01",
+    });
+    await d.done();
+    expect(await d.recalls()).toMatchObject([
+      { type: "hygiene", intervalMonths: 3, dueOn: "2026-04-14", lastVisitOn: "2026-01-14", isActive: true },
+      { type: "perio_maintenance", intervalMonths: 4, dueOn: "2026-03-01", lastVisitOn: null },
+    ]);
+    expect(await other.recalls()).toMatchObject([
+      { type: "hygiene", intervalMonths: 9, dueOn: "2026-05-01", lastVisitOn: null },
+    ]);
+  });
+
+  it("reactivates an inactive recall on its own interval when a hygiene act is done", async () => {
+    const d = await doneCleaning();
+    await saveRecall(team.hygienist, d.patient.id, {
+      type: "hygiene",
+      intervalMonths: 12,
+      dueOn: "2026-02-01",
+      isActive: false,
+    });
+    await d.done();
+    expect(await d.recalls()).toMatchObject([
+      { type: "hygiene", intervalMonths: 12, dueOn: "2027-01-14", lastVisitOn: "2026-01-14", isActive: true },
+    ]);
   });
 
   it("ties the payment schedule to the accepted amount", async () => {

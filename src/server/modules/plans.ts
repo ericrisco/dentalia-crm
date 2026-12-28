@@ -1044,9 +1044,21 @@ export async function setLineDone(ctx: Ctx, planId: string, lineId: string, done
     const procedure = await findProcedure(w, line.procedureId);
     if (procedure.recallType && procedure.recallMonths) {
       const day = today(w.clinic.timezone, w.now());
+      // The patient's own interval wins over the catalogue default.
+      const [existing] = await w.db
+        .select({ intervalMonths: t.recallSchedules.intervalMonths })
+        .from(t.recallSchedules)
+        .where(
+          and(
+            eq(t.recallSchedules.clinicId, w.clinic.id),
+            eq(t.recallSchedules.patientId, plan.patientId),
+            eq(t.recallSchedules.type, procedure.recallType),
+          ),
+        );
+      const months = existing?.intervalMonths ?? procedure.recallMonths;
       const recall = {
-        intervalMonths: procedure.recallMonths,
-        dueOn: addMonths(day, procedure.recallMonths),
+        intervalMonths: months,
+        dueOn: addMonths(day, months),
         lastVisitOn: day,
         isActive: true,
       };
