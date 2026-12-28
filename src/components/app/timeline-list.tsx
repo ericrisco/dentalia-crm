@@ -146,6 +146,12 @@ function useEventText(format: Formatters) {
           amount: money(p.amountCents),
           method: label("paymentMethod", p.method).toLowerCase(),
         });
+      case "payment.cancelled":
+        return t("paymentCancelled", {
+          amount: money(p.amountCents),
+          method: label("paymentMethod", p.method).toLowerCase(),
+          reason: String(p.reason),
+        });
       case "financing.requested":
         return t("financingRequested", { lender: String(p.lender), amount: money(p.amountCents) });
       case "financing.status_changed":

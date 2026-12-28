@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, max, sql, sum } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, max, sql, sum } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import {
   CHANNELS,
@@ -30,6 +31,7 @@ type Version = typeof t.planVersions.$inferSelect;
 export const CASH_LIMIT_CENTS = 100_000;
 export const LOST_STAGES: readonly PlanStage[] = ["rejected", "expired"];
 const ACCEPTED_STAGES: readonly PlanStage[] = ["accepted", "financing_pending", "in_treatment", "finished"];
+const canceller = alias(t.users, "canceller");
 
 export async function findPlan(ctx: Ctx, id: string): Promise<Plan> {
   const [plan] = z.uuid().safeParse(id).success
@@ -138,8 +140,9 @@ export async function getPlan(ctx: Ctx, id: string, versionNumber?: number) {
         .where(eq(t.paymentScheduleItems.planId, id))
         .orderBy(asc(t.paymentScheduleItems.dueOn), asc(t.paymentScheduleItems.id)),
       ctx.db
-        .select()
+        .select({ ...getTableColumns(t.payments), cancelledByName: canceller.name })
         .from(t.payments)
+        .leftJoin(canceller, eq(canceller.id, t.payments.cancelledBy))
         .where(eq(t.payments.planId, id))
         .orderBy(desc(t.payments.receivedOn), desc(t.payments.createdAt)),
       ctx.db
@@ -156,7 +159,7 @@ export async function getPlan(ctx: Ctx, id: string, versionNumber?: number) {
       ...hidden,
     });
   }
-  const paidCents = payments.reduce((s, p) => s + p.amountCents, 0);
+  const paidCents = payments.reduce((s, p) => (p.cancelledAt ? s : s + p.amountCents), 0);
   return {
     plan,
     versions,
@@ -1164,7 +1167,9 @@ export async function recordPayment(ctx: Ctx, planId: string, input: z.input<typ
       const [cash] = await w.db
         .select({ cents: sum(t.payments.amountCents).mapWith(Number) })
         .from(t.payments)
-        .where(and(eq(t.payments.planId, planId), eq(t.payments.method, "cash")));
+        .where(
+          and(eq(t.payments.planId, planId), eq(t.payments.method, "cash"), isNull(t.payments.cancelledAt)),
+        );
       if ((cash?.cents ?? 0) + amount >= CASH_LIMIT_CENTS) throw new AppError("cash_limit", {}, "amount");
     }
     const [payment] = await w.db
@@ -1190,6 +1195,45 @@ export async function recordPayment(ctx: Ctx, planId: string, input: z.input<typ
       patientId: plan.patientId,
       planId,
       payload: { number: plan.number, method: data.method, amountCents: amount },
+    });
+  });
+}
+
+export const cancelPaymentInput = z.object({ reason: v.text(500) });
+
+/** A payment recorded by mistake stays on record, cancelled, and stops counting as paid. It cannot be undone. */
+export async function cancelPayment(ctx: Ctx, paymentId: string, input: z.input<typeof cancelPaymentInput>) {
+  authorize(ctx, "payments:write");
+  const { reason } = cancelPaymentInput.parse(input);
+  return write(ctx, async (w) => {
+    const [found] = z.uuid().safeParse(paymentId).success
+      ? await w.db
+          .select()
+          .from(t.payments)
+          .where(and(eq(t.payments.id, paymentId), eq(t.payments.clinicId, w.clinic.id)))
+      : [];
+    if (!found?.planId) throw new AppError("not_found");
+    const plan = await findPlan(w, found.planId);
+    // Lock the plan like recordPayment, so a cancel and the cash limit see the same payments.
+    await w.db.execute(sql`select 1 from treatment_plans where id = ${plan.id} for update`);
+    const [payment] = await w.db
+      .update(t.payments)
+      .set({ cancelledAt: w.now(), cancelledBy: w.actor.userId!, cancelReason: reason })
+      .where(and(eq(t.payments.id, found.id), isNull(t.payments.cancelledAt)))
+      .returning();
+    if (!payment) throw new AppError("payment_cancelled");
+    w.audit({
+      action: "payment.cancelled",
+      entity: "payment",
+      entityId: payment.id,
+      patientId: payment.patientId,
+      changes: { amountCents: payment.amountCents, method: payment.method, reason },
+    });
+    w.activity({
+      type: "payment.cancelled",
+      patientId: payment.patientId,
+      planId: plan.id,
+      payload: { number: plan.number, method: payment.method, amountCents: payment.amountCents, reason },
     });
   });
 }

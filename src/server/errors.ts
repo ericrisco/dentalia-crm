@@ -36,6 +36,7 @@ export type ErrorCode =
   | "surface_invalid"
   | "insurer_exceeds_total"
   | "cash_limit"
+  | "payment_cancelled"
   | "schedule_mismatch"
   | "bad_credentials"
   | "too_many_attempts"

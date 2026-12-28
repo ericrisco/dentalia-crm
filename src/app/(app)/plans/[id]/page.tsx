@@ -8,6 +8,7 @@ import { LinkTabs } from "@/components/app/filters";
 import { type EditorCatalogue } from "@/components/app/line-dialog";
 import {
   AcceptQuote,
+  CancelPayment,
   EditPlan,
   EditSchedule,
   FollowupDate,
@@ -459,8 +460,31 @@ async function Money({
                   {format.day(payment.receivedOn)}{" "}
                   <span className="text-muted">· {methods(payment.method)}</span>
                   {payment.note ? <span className="block text-sm text-muted">{payment.note}</span> : null}
+                  {payment.cancelledAt ? (
+                    <span className="block text-sm text-muted">
+                      {t("cancelledBy", {
+                        name: payment.cancelledByName ?? "–",
+                        date: format.date(payment.cancelledAt),
+                        reason: payment.cancelReason ?? "",
+                      })}
+                    </span>
+                  ) : null}
                 </span>
-                <span>{format.money(payment.amountCents)}</span>
+                <span className="flex shrink-0 flex-col items-end gap-1">
+                  {payment.cancelledAt ? (
+                    <s className="text-muted">{format.money(payment.amountCents)}</s>
+                  ) : (
+                    <span>{format.money(payment.amountCents)}</span>
+                  )}
+                  {can(ctx, "payments:write") && !payment.cancelledAt ? (
+                    <CancelPayment
+                      paymentId={payment.id}
+                      date={format.day(payment.receivedOn)}
+                      method={methods(payment.method)}
+                      amount={format.money(payment.amountCents)}
+                    />
+                  ) : null}
+                </span>
               </li>
             ))}
           </ul>

@@ -8,11 +8,13 @@ import { headline } from "@/server/modules/kpis";
 import { saveProcedure, setPrice } from "@/server/modules/catalogue";
 import { createPatient, listPatients } from "@/server/modules/patients";
 import { saveRecall } from "@/server/modules/recall";
+import { exportPatient } from "@/server/modules/records";
 import {
   acceptPlan,
   activateAlternative,
   addAlternative,
   addFinancing,
+  cancelPayment,
   createNewVersion,
   createPlan,
   getPlan,
@@ -561,6 +563,132 @@ describe("treatment and money", () => {
     });
     expect(await getPlan(team.hygienist, plan.id)).toMatchObject({ payments: [], paidCents: 0 });
     await refuses(planBoard(team.hygienist, {}), "forbidden");
+  });
+});
+
+describe("cancelling a payment", () => {
+  async function paid(method: "card" | "cash" = "card", amount = "480") {
+    const d = await presented();
+    await d.accept();
+    await recordPayment(team.receptionist, d.plan.id, { method, amount, receivedOn: "2026-01-14" });
+    const payment = (await d.load()).payments[0]!;
+    return { ...d, payment };
+  }
+
+  it("keeps the payment on record, crossed out, and stops counting it as paid", async () => {
+    const { plan, load, payment } = await paid("card", "4800");
+    expect((await load()).paidCents).toBe(480_000);
+    await cancelPayment(team.receptionist, payment.id, { reason: "  typed 4,800 instead of 480  " });
+    const detail = await load();
+    expect(detail.paidCents).toBe(0);
+    expect(detail.payments).toMatchObject([
+      {
+        id: payment.id,
+        amountCents: 480_000,
+        cancelledBy: team.receptionist.actor.userId,
+        cancelledByName: team.receptionist.actor.name,
+        cancelReason: "typed 4,800 instead of 480",
+      },
+    ]);
+    expect(detail.payments[0]!.cancelledAt).toEqual(team.receptionist.now());
+    const [audit] = await db
+      .select()
+      .from(t.auditLog)
+      .where(and(eq(t.auditLog.action, "payment.cancelled"), eq(t.auditLog.entityId, payment.id)));
+    expect(audit).toMatchObject({
+      entity: "payment",
+      patientId: plan.patientId,
+      changes: { amountCents: 480_000, method: "card", reason: "typed 4,800 instead of 480" },
+    });
+    const [activity] = await db
+      .select()
+      .from(t.activities)
+      .where(and(eq(t.activities.type, "payment.cancelled"), eq(t.activities.planId, plan.id)));
+    expect(activity).toMatchObject({
+      patientId: plan.patientId,
+      payload: {
+        number: plan.number,
+        method: "card",
+        amountCents: 480_000,
+        reason: "typed 4,800 instead of 480",
+      },
+    });
+  });
+
+  it("cancels a payment only once, even when two people press at the same moment", async () => {
+    const { load, payment } = await paid();
+    const results = await Promise.allSettled([
+      cancelPayment(team.receptionist, payment.id, { reason: "first" }),
+      cancelPayment(team.manager, payment.id, { reason: "second" }),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const before = (await load()).payments[0]!;
+    await refuses(cancelPayment(team.coordinator, payment.id, { reason: "third" }), "payment_cancelled");
+    const after = (await load()).payments[0]!;
+    expect(after).toEqual(before);
+    expect(["first", "second"]).toContain(after.cancelReason);
+    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(rejected.reason).toMatchObject({ code: "payment_cancelled" });
+  });
+
+  it("needs a reason and the right to record payments", async () => {
+    const { load, payment } = await paid();
+    await expect(cancelPayment(team.receptionist, payment.id, { reason: "   " })).rejects.toThrow("required");
+    await expect(cancelPayment(team.receptionist, payment.id, { reason: "x".repeat(501) })).rejects.toThrow(
+      "too_long",
+    );
+    await refuses(cancelPayment(team.dentist, payment.id, { reason: "x" }), "forbidden");
+    await refuses(cancelPayment(team.hygienist, payment.id, { reason: "x" }), "forbidden");
+    const other = await makeTeam(db);
+    await refuses(cancelPayment(other.receptionist, payment.id, { reason: "x" }), "not_found");
+    await refuses(cancelPayment(team.receptionist, crypto.randomUUID(), { reason: "x" }), "not_found");
+    expect((await load()).payments[0]!.cancelledAt).toBeNull();
+  });
+
+  it("lets a new cash payment through once the wrong one is cancelled", async () => {
+    const { plan, load, payment } = await paid("cash", "900");
+    const cash = () =>
+      recordPayment(team.receptionist, plan.id, { method: "cash", amount: "900", receivedOn: "2026-01-14" });
+    await refuses(cash(), "cash_limit");
+    await cancelPayment(team.receptionist, payment.id, { reason: "wrong plan" });
+    await cash();
+    expect((await load()).paidCents).toBe(90_000);
+  });
+
+  it("goes into the patient's data copy with who cancelled it and why", async () => {
+    const { patient, payment } = await paid();
+    await cancelPayment(team.receptionist, payment.id, { reason: "wrong plan" });
+    const copy = await exportPatient(team.manager, patient.id);
+    expect(copy.payments).toMatchObject([
+      {
+        id: payment.id,
+        cancelledAt: team.receptionist.now(),
+        cancelledBy: team.receptionist.actor.userId,
+        cancelReason: "wrong plan",
+      },
+    ]);
+  });
+
+  it("refuses a payment that is only half cancelled", async () => {
+    const { payment } = await paid();
+    const insert = db.insert(t.payments).values({
+      clinicId: team.clinic.id,
+      patientId: payment.patientId,
+      planId: payment.planId,
+      method: "card",
+      amountCents: 100,
+      receivedOn: "2026-01-14",
+      recordedBy: team.receptionist.actor.userId!,
+      cancelledAt: new Date(),
+    });
+    expect(
+      pgError(
+        await insert.then(
+          () => null,
+          (e: unknown) => e,
+        ),
+      )?.constraint,
+    ).toBe("payments_cancel_ck");
   });
 });
 

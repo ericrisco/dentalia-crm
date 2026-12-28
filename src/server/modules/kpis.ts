@@ -112,7 +112,8 @@ export async function headline(ctx: Ctx, period: Period) {
          where pl.clinic_id = ${clinic} and pl.done_at >= ${start} and pl.done_at < ${end}
            and ve.version = (select max(x.version) from plan_versions x where x.plan_id = ve.plan_id and x.status = 'accepted')) as produced_cents,
       (select coalesce(sum(amount_cents), 0) from payments
-         where clinic_id = ${clinic} and received_on between ${period.from} and ${period.to}) as collected_cents,
+         where clinic_id = ${clinic} and received_on between ${period.from} and ${period.to}
+           and cancelled_at is null) as collected_cents,
       (select count(*) from a where status = 'attended') as appointments_kept,
       (select count(*) from a where status = 'no_show') as appointments_missed`);
   const row = rows[0]!;

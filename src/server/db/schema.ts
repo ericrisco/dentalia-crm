@@ -686,14 +686,23 @@ export const payments = pgTable(
     note: text("note"),
     recordedBy: uuid("recorded_by").notNull(),
     createdAt: createdAt(),
+    /** A payment recorded by mistake stays on record, cancelled, and no longer counts as paid. */
+    cancelledAt: instant("cancelled_at"),
+    cancelledBy: uuid("cancelled_by"),
+    cancelReason: text("cancel_reason"),
   },
   (t) => [
     tenantFk("payments_patient_fk", t.clinicId, t.patientId, () => patients),
     tenantFk("payments_plan_fk", t.clinicId, t.planId, () => treatmentPlans),
     tenantFk("payments_user_fk", t.clinicId, t.recordedBy, () => users),
+    tenantFk("payments_cancelled_by_fk", t.clinicId, t.cancelledBy, () => users),
     index("payments_plan_idx").on(t.planId),
     index("payments_received_idx").on(t.clinicId, t.receivedOn),
     check("payments_amount_ck", sql`${t.amountCents} > 0`),
+    check(
+      "payments_cancel_ck",
+      sql`(${t.cancelledAt} is null and ${t.cancelledBy} is null and ${t.cancelReason} is null) or (${t.cancelledAt} is not null and ${t.cancelledBy} is not null and ${t.cancelReason} is not null)`,
+    ),
   ],
 );
 

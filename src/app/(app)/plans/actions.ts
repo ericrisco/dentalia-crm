@@ -52,6 +52,8 @@ export const followupAction = async (id: string, _s: FormState, data: FormData) 
   act((ctx) => plans.setFollowup(ctx, id, data.get("nextFollowupOn")));
 export const paymentAction = async (id: string, _s: FormState, data: FormData) =>
   act((ctx) => plans.recordPayment(ctx, id, fields(data)));
+export const cancelPaymentAction = async (paymentId: string, _s: FormState, data: FormData) =>
+  act((ctx) => plans.cancelPayment(ctx, paymentId, fields(data)));
 export const financingAction = async (id: string, _s: FormState, data: FormData) =>
   act((ctx) =>
     plans.addFinancing(ctx, id, {
