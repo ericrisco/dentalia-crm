@@ -12,7 +12,7 @@ import { addDays, dayOf, isDay, startOfWeek, today } from "@/lib/time";
 import { cn, query } from "@/lib/utils";
 import { requirePage } from "@/server/auth/current";
 import { can } from "@/server/context";
-import { listAppointments, listChairs, listProfessionals } from "@/server/modules/agenda";
+import { listAppointments, listChairs, listProfessionals, withVisitHolders } from "@/server/modules/agenda";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("nav"))("agenda") };
@@ -57,21 +57,23 @@ export default async function AgendaPage({ searchParams }: PageProps<"/agenda">)
           items: shown.filter((item) => dayOf(item.appointment.startsAt, timezone) === date),
         }))
       : view === "chair"
-        ? chairs
+        ? withVisitHolders(chairs, shown, (item) => item.chair)
             .filter((chair) => !filters.chair || chair.id === filters.chair)
             .map((chair) => ({
               id: chair.id,
               title: chair.name,
+              inactive: chair.inactive,
               date: day,
               isToday: day === today(timezone, now),
               chairId: chair.id,
               items: shown.filter((item) => item.chair.id === chair.id),
             }))
-        : professionals
+        : withVisitHolders(professionals, shown, (item) => item.professional)
             .filter((user) => !filters.professional || user.id === filters.professional)
             .map((user) => ({
               id: user.id,
               title: user.name,
+              inactive: user.inactive,
               date: day,
               isToday: day === today(timezone, now),
               professionalId: user.id,

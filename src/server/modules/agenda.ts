@@ -116,6 +116,26 @@ export async function listChairs(ctx: Ctx, activeOnly = true) {
     .orderBy(asc(t.chairs.position), asc(t.chairs.name));
 }
 
+/**
+ * The active rooms or professionals, then those switched off that still hold one of `items`, so no visit is left
+ * without a column.
+ */
+export function withVisitHolders<R extends { id: string; name: string }>(
+  active: R[],
+  items: AgendaItem[],
+  pick: (item: AgendaItem) => { id: string; name: string },
+): ((R | { id: string; name: string }) & { inactive: boolean })[] {
+  const result: ((R | { id: string; name: string }) & { inactive: boolean })[] = active.map((resource) => ({
+    ...resource,
+    inactive: false,
+  }));
+  for (const item of items) {
+    const { id, name } = pick(item);
+    if (!result.some((resource) => resource.id === id)) result.push({ id, name, inactive: true });
+  }
+  return result;
+}
+
 /** Active staff who may hold appointments, with their roles. */
 export async function listProfessionals(ctx: Ctx) {
   const { rows } = await ctx.db.execute<{ id: string; name: string; roles: string[] }>(sql`

@@ -959,6 +959,7 @@
     "chair": "Room",
     "grid": "Agenda by time",
     "free": "No visits.",
+    "inactive": "Inactive",
     "noColumnsTitle": "Add a room and a professional first",
     "noColumnsBody": "Rooms are set up in Settings. Professionals are the staff with a dentist or hygienist role.",
     "for": "For",
