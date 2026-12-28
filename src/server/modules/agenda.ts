@@ -358,6 +358,8 @@ export async function setAppointmentStatus(ctx: Ctx, id: string, status: unknown
       record(w, appointment, "appointment.status_changed", { from: appointment.status, to: next });
       if (next === "attended") await onAttended(w, appointment, day);
       if (next === "no_show") await onNoShow(w, appointment);
+      if (next === "cancelled" || next === "late_cancelled" || next === "no_show")
+        await onVisitLost(w, appointment);
     }),
   );
 }
@@ -376,6 +378,26 @@ async function onNoShow(w: WriteCtx, appointment: Appointment) {
     leadId: appointment.leadId,
     planId: appointment.planId,
   });
+}
+
+/** A lead whose last live visit is gone can be booked again: it goes back to contacted. */
+async function onVisitLost(w: WriteCtx, appointment: Appointment) {
+  if (!appointment.leadId) return;
+  const lead = await findLead(w, appointment.leadId);
+  if (lead.stage !== "visit_booked") return;
+  const [live] = await w.db
+    .select({ id: t.appointments.id })
+    .from(t.appointments)
+    .where(
+      and(
+        eq(t.appointments.leadId, lead.id),
+        eq(t.appointments.clinicId, w.clinic.id),
+        ne(t.appointments.id, appointment.id),
+        inArray(t.appointments.status, ["booked", "confirmed"]),
+      ),
+    )
+    .limit(1);
+  if (!live) await setLeadStage(w, lead, "contacted");
 }
 
 async function onAttended(w: WriteCtx, appointment: Appointment, day: string) {

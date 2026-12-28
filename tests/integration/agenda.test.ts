@@ -14,7 +14,7 @@ import {
   withVisitHolders,
 } from "@/server/modules/agenda";
 import { saveChair } from "@/server/modules/clinic";
-import { createLead } from "@/server/modules/leads";
+import { createLead, findLead } from "@/server/modules/leads";
 import { createPatient, findPatient } from "@/server/modules/patients";
 import { listLapsed, listRecall, saveRecall } from "@/server/modules/recall";
 import {
@@ -257,6 +257,82 @@ describe("a no-show", () => {
   it("cannot be recorded for a day that has not come", async () => {
     const { appointment } = await book({ day: "2026-01-29" });
     await refuses(setAppointmentStatus(team.receptionist, appointment.id, "no_show"), "not_started_yet");
+  });
+});
+
+describe("a lead's first visit", () => {
+  const leadVisit = async (name: string) => {
+    const lead = await createLead(team.receptionist, { name, phone: "622334455", source: "referral" });
+    const visit = (day: string, time: string) =>
+      book({
+        patientId: null,
+        leadId: lead.id,
+        type: "first_visit_free",
+        chairId: team.chair2.id,
+        day,
+        time,
+        durationMinutes: 30,
+      }).then((r) => r.appointment);
+    const stage = async () => (await findLead(team.receptionist, lead.id)).stage;
+    return { lead, visit, stage };
+  };
+
+  it.each([
+    ["cancelled", "2026-03-02"],
+    ["late_cancelled", "2026-03-03"],
+    ["no_show", "2026-01-14"],
+  ] as const)("sends the lead back to contacted when its only visit is %s", async (status, day) => {
+    const { lead, visit, stage } = await leadVisit(`Lead ${status}`);
+    const appointment = await visit(day, "09:00");
+    expect(await stage()).toBe("visit_booked");
+    await setAppointmentStatus(team.receptionist, appointment.id, status);
+    expect(await stage()).toBe("contacted");
+    const activities = await db.select().from(t.activities).where(eq(t.activities.leadId, lead.id));
+    expect(activities.filter((a) => a.type === "lead.stage_changed").map((a) => a.payload)).toContainEqual(
+      expect.objectContaining({ from: "visit_booked", to: "contacted" }),
+    );
+    const audit = await db.select().from(t.auditLog).where(eq(t.auditLog.entityId, lead.id));
+    expect(audit.filter((a) => a.action === "lead.stage_changed").map((a) => a.changes)).toContainEqual(
+      expect.objectContaining({ from: "visit_booked", to: "contacted" }),
+    );
+  });
+
+  it("stays visit_booked while another visit is still booked, and books again after a cancel", async () => {
+    const { visit, stage } = await leadVisit("Lead Two Visits");
+    const first = await visit("2026-03-04", "09:00");
+    const second = await visit("2026-03-05", "09:00");
+    await setAppointmentStatus(team.receptionist, first.id, "cancelled");
+    expect(await stage()).toBe("visit_booked");
+    await setAppointmentStatus(team.receptionist, second.id, "cancelled");
+    expect(await stage()).toBe("contacted");
+    await visit("2026-03-06", "09:00");
+    expect(await stage()).toBe("visit_booked");
+  });
+
+  it("still moves the lead to attended when a wrong no-show is corrected", async () => {
+    const { visit, stage } = await leadVisit("Lead Corrected");
+    const appointment = await visit("2026-01-14", "10:00");
+    await setAppointmentStatus(team.receptionist, appointment.id, "no_show");
+    expect(await stage()).toBe("contacted");
+    await setAppointmentStatus(team.receptionist, appointment.id, "attended");
+    expect(await stage()).toBe("attended");
+  });
+
+  it.each([
+    ["new", "10:00"],
+    ["contacted", "11:00"],
+    ["attended", "12:00"],
+    ["converted", "13:00"],
+    ["lost", "14:00"],
+  ] as const)("leaves a lead in stage %s alone", async (other, time) => {
+    const { lead, visit, stage } = await leadVisit(`Lead ${other}`);
+    const appointment = await visit("2026-03-09", time);
+    await db
+      .update(t.leads)
+      .set({ stage: other, lostReason: other === "lost" ? "unreachable" : null })
+      .where(eq(t.leads.id, lead.id));
+    await setAppointmentStatus(team.receptionist, appointment.id, "cancelled");
+    expect(await stage()).toBe(other);
   });
 });
 
