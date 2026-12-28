@@ -5,13 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { type ReactNode } from "react";
 import { BackLink } from "@/components/app/back-link";
 import { LinkTabs } from "@/components/app/filters";
-import {
-  ArchivePatient,
-  CONSENT_ORDER,
-  ConsentRow,
-  NoteForm,
-  RecallDialog,
-} from "@/components/app/patient-dialogs";
+import { ArchivePatient, ConsentRow, NoteForm, RecallDialog } from "@/components/app/patient-dialogs";
 import { PlanStageBadge, VisitStatusBadge } from "@/components/app/status";
 import { TaskCheck } from "@/components/app/task-check";
 import { NewTask } from "@/components/app/task-dialog";
@@ -21,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, Facts, Notice, PageHeader, Panel } from "@/components/ui/layout";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { formatters } from "@/i18n/format";
-import { type NoteKind, NOTE_KINDS } from "@/lib/domain";
+import { CONSENT_KINDS, type NoteKind, NOTE_KINDS } from "@/lib/domain";
 import { fullName, planRef } from "@/lib/format";
 import { ageOn, today } from "@/lib/time";
 import { orNotFound } from "@/server/action";
@@ -409,7 +403,7 @@ async function Privacy({
     <div className="space-y-5">
       <Panel title={t("consents")} description={t("consentsHint")}>
         <ul className="divide-y divide-rule">
-          {CONSENT_ORDER.map((kind) => {
+          {CONSENT_KINDS.map((kind) => {
             const last = consents.history.find((row) => row.consent.kind === kind);
             return (
               <ConsentRow
