@@ -24,6 +24,19 @@ const agendaColumns = async (page: Page) => {
   await page.goto("/agenda?view=chair");
   return short(await page.locator('p[title^="Gabinete"]').allInnerTexts());
 };
+const dayBefore = (date: string) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+// Waits for the exact day it clicked and for that day to render: waitForURL(/date=/) returns at once when the
+// address already has a date, so the next click went out while the old day was still on screen.
+const previousDay = async (page: Page) => {
+  const previous = page.getByRole("link", { name: "Previous day" });
+  const href = (await previous.getAttribute("href"))!;
+  const date = new URL(href, "http://agenda").searchParams.get("date")!;
+  await previous.click();
+  await expect(page).toHaveURL(href);
+  await expect(previous).toHaveAttribute("href", new RegExp(`date=${dayBefore(date)}(&|$)`));
+  return date;
+};
 
 test("rooms are listed in number order and can be reordered with the keyboard", async ({ page }) => {
   await page.goto("/settings/rooms");
@@ -74,12 +87,16 @@ test("a room switched off still shows its visits on the agenda", async ({ page }
   const visits = async () => Number((await page.locator("div:has(> h1) + p").innerText()).split(" ")[0]);
   // A recent day on which Gabinete 3 has visits.
   await page.goto("/agenda?view=chair");
+  let shown: string | undefined;
   for (let i = 0; i < 14 && (await roomCount.innerText()).startsWith("No"); i++) {
-    await page.getByRole("link", { name: "Previous day" }).click();
-    await page.waitForURL(/date=/);
+    const date = await previousDay(page);
+    if (shown) expect(date, "each turn shows the day before the last one").toBe(dayBefore(shown));
+    shown = date;
   }
   const url = page.url();
-  const held = Number((await roomCount.innerText()).split(" ")[0]);
+  const count = await roomCount.innerText();
+  expect(count, "Gabinete 3 has no visits on today or the previous 14 days").not.toMatch(/^No/);
+  const held = Number(count.split(" ")[0]);
   expect(held).toBeGreaterThan(0);
 
   const switchRoom = async (on: boolean) => {
