@@ -133,7 +133,7 @@
     "scope_not_allowed": "You cannot give a permission you do not have.",
     "already_decided": "Someone has already decided on this draft.",
     "csv_invalid": "We cannot read that file. It needs a header row with at least “name”.",
-    "csv_encoding": "We cannot read the characters in that file. Save it as “CSV UTF-8 (delimitado por comas)” and import it again.",
+    "csv_encoding": "We cannot read the characters in that file. Save it as “CSV UTF-8 (Comma delimited)” and import it again.",
     "csv_too_large": "The file is too large. The limit is {max} rows.",
     "file_required": "Choose a file.",
     "name_taken": "That name is already in use.",
