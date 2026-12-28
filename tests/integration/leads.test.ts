@@ -89,6 +89,16 @@ describe("speed to lead", () => {
     const tasks = await db.select().from(t.tasks).where(eq(t.tasks.leadId, lead.id));
     expect(tasks.every((task) => task.status === "cancelled")).toBe(true);
   });
+
+  it("stops the call-back tasks when the first visit is booked without logging a contact", async () => {
+    const lead = await newLead();
+    const other = await newLead();
+    await book(lead.id, "17:00");
+    const statuses = async (leadId: string) =>
+      (await db.select().from(t.tasks).where(eq(t.tasks.leadId, leadId))).map((task) => task.status);
+    expect(await statuses(lead.id)).toEqual(["cancelled", "cancelled"]);
+    expect(await statuses(other.id)).toEqual(["open", "open"]);
+  });
 });
 
 describe("the acquisition board", () => {

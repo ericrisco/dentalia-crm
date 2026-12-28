@@ -58,10 +58,14 @@ export async function startCadence(w: WriteCtx, trigger: CadenceTrigger, subject
 export async function cancelCadence(
   w: WriteCtx,
   trigger: CadenceTrigger,
-  subject: { leadId: string } | { planId: string },
+  subject: { leadId: string } | { planId: string } | { patientId: string },
 ) {
   const target =
-    "leadId" in subject ? eq(t.tasks.leadId, subject.leadId) : eq(t.tasks.planId, subject.planId);
+    "leadId" in subject
+      ? eq(t.tasks.leadId, subject.leadId)
+      : "planId" in subject
+        ? eq(t.tasks.planId, subject.planId)
+        : eq(t.tasks.patientId, subject.patientId);
   await w.db
     .update(t.tasks)
     .set({ status: "cancelled" })

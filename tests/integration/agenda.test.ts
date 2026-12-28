@@ -213,6 +213,47 @@ describe("a no-show", () => {
     expect((await findPatient(team.receptionist, own)).noShowCount).toBe(0);
     expect(await tasks()).toMatchObject([{ status: "cancelled" }]);
   });
+
+  it("stops the call to give another appointment once a new visit is booked", async () => {
+    const own = (await createPatient(team.receptionist, { firstName: "Re", lastName: "Booked" })).id;
+    const other = (await createPatient(team.receptionist, { firstName: "Still", lastName: "Missing" })).id;
+    const missed = (await book({ patientId: own, day: "2026-01-14", time: "14:00" })).appointment;
+    const otherMissed = (await book({ patientId: other, day: "2026-01-14", time: "15:00" })).appointment;
+    await setAppointmentStatus(team.receptionist, missed.id, "no_show");
+    await setAppointmentStatus(team.receptionist, otherMissed.id, "no_show");
+    const manual = await createTask(team.receptionist, {
+      title: "Ask about the X-ray",
+      dueOn: "2026-01-16",
+      patientId: own,
+    });
+    await book({ patientId: own, day: "2026-01-22", time: "17:00" });
+    const status = async (column: typeof t.tasks.appointmentId | typeof t.tasks.id, id: string) =>
+      (await db.select().from(t.tasks).where(eq(column, id))).map((task) => task.status);
+    expect(await status(t.tasks.appointmentId, missed.id)).toEqual(["cancelled"]);
+    expect(await status(t.tasks.appointmentId, otherMissed.id)).toEqual(["open"]);
+    expect(await status(t.tasks.id, manual.id)).toEqual(["open"]);
+  });
+
+  it("stops the call for a lead with no patient once a new visit is booked", async () => {
+    const lead = await createLead(team.receptionist, {
+      name: "Lía Soto",
+      phone: "611223344",
+      source: "referral",
+    });
+    const visit = {
+      patientId: null,
+      leadId: lead.id,
+      type: "first_visit_free" as const,
+      durationMinutes: 30,
+    };
+    const missed = (await book({ ...visit, day: "2026-01-14", time: "16:30" })).appointment;
+    await setAppointmentStatus(team.receptionist, missed.id, "no_show");
+    const tasks = () => db.select().from(t.tasks).where(eq(t.tasks.appointmentId, missed.id));
+    expect(await tasks()).toMatchObject([{ status: "open" }]);
+    await book({ ...visit, day: "2026-01-23", time: "17:00" });
+    expect(await tasks()).toMatchObject([{ status: "cancelled" }]);
+  });
+
   it("cannot be recorded for a day that has not come", async () => {
     const { appointment } = await book({ day: "2026-01-29" });
     await refuses(setAppointmentStatus(team.receptionist, appointment.id, "no_show"), "not_started_yet");
