@@ -162,10 +162,21 @@ function safeJson(text: string): unknown {
 const CSV_COLUMNS = ["name", "phone", "email", "source", "campaign", "interest", "message"] as const;
 export const CSV_MAX_ROWS = 1000;
 
+// Excel on Spanish Windows saves "CSV (delimitado por comas)" as Windows-1252, not UTF-8.
+function decodeCsv(bytes: Uint8Array) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
 /** Imports leads row by row: good rows go in, bad ones come back with their line number and the reason. */
-export async function importLeads(ctx: Ctx, csv: string) {
+export async function importLeads(ctx: Ctx, bytes: Uint8Array) {
   authorize(ctx, "leads:write");
-  if (csv.length > 1_000_000) throw new AppError("csv_too_large", { max: CSV_MAX_ROWS });
+  if (bytes.length > 1_000_000) throw new AppError("csv_too_large", { max: CSV_MAX_ROWS });
+  const csv = decodeCsv(bytes);
+  if (csv.includes("�")) throw new AppError("csv_encoding");
   let records: Record<string, string>[];
   try {
     records = parse(csv, {

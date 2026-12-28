@@ -46,6 +46,7 @@ export type ErrorCode =
   | "scope_not_allowed"
   | "already_decided"
   | "csv_invalid"
+  | "csv_encoding"
   | "csv_too_large"
   | "name_taken"
   | "record_number_taken";
