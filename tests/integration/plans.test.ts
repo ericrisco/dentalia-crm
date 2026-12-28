@@ -9,6 +9,7 @@ import { saveProcedure, setPrice } from "@/server/modules/catalogue";
 import { createPatient, listPatients } from "@/server/modules/patients";
 import { saveRecall } from "@/server/modules/recall";
 import { exportPatient } from "@/server/modules/records";
+import { completeTask, createTask, postponeTask } from "@/server/modules/tasks";
 import {
   acceptPlan,
   activateAlternative,
@@ -193,6 +194,43 @@ describe("a presented quote", () => {
       nextFollowupOn: "2026-01-16",
       presenterId: team.coordinator.actor.userId,
     });
+  });
+
+  it("moves the date on the card when a follow-up call is postponed", async () => {
+    const { plan, load } = await presented();
+    const [first] = await db
+      .select()
+      .from(t.tasks)
+      .where(and(eq(t.tasks.planId, plan.id), eq(t.tasks.dueOn, "2026-01-16")));
+    await postponeTask(team.coordinator, first!.id, "2026-01-30");
+    expect((await load()).plan.nextFollowupOn).toBe("2026-01-21");
+    const audit = await db
+      .select()
+      .from(t.auditLog)
+      .where(and(eq(t.auditLog.action, "task.postponed"), eq(t.auditLog.entityId, first!.id)));
+    expect(audit.map((row) => row.changes)).toEqual([{ dueOn: { from: "2026-01-16", to: "2026-01-30" } }]);
+    const [second] = await db
+      .select()
+      .from(t.tasks)
+      .where(and(eq(t.tasks.planId, plan.id), eq(t.tasks.dueOn, "2026-01-21")));
+    await completeTask(team.coordinator, second!.id, null);
+    await postponeTask(team.coordinator, first!.id, "2026-02-04");
+    expect((await load()).plan.nextFollowupOn).toBe("2026-02-04");
+  });
+
+  it("leaves the card alone when the postponed call is of an accepted quote or of no quote", async () => {
+    const { plan, load, accept } = await presented();
+    const loose = await createTask(team.coordinator, { title: "Call back", dueOn: "2026-01-15" });
+    await postponeTask(team.coordinator, loose.id, "2026-01-20");
+    expect((await load()).plan.nextFollowupOn).toBe("2026-01-16");
+    await accept();
+    const call = await createTask(team.coordinator, {
+      title: "Call about the visit",
+      dueOn: "2026-02-01",
+      planId: plan.id,
+    });
+    await postponeTask(team.coordinator, call.id, "2026-02-10");
+    expect((await load()).plan).toMatchObject({ stage: "accepted", nextFollowupOn: null });
   });
 
   it("moves follow-ups that land on a weekend to Monday when the clinic skips weekends", async () => {
@@ -515,6 +553,34 @@ describe("treatment and money", () => {
     expect((await load()).schedule).toMatchObject([
       { amountCents: 128_000, dueOn: "2026-01-14", phaseId: version.alternatives[0]!.phases[0]!.id },
     ]);
+  });
+
+  it("schedules one payment per phase from the accepted version while a new one is drafted", async () => {
+    const { plan, accept, load, version } = await presented();
+    await accept();
+    await createNewVersion(team.dentist, plan.id);
+    await schedulePerPhase(team.coordinator, plan.id);
+    const expected = [
+      { amountCents: 128_000, dueOn: "2026-01-14", phaseId: version.alternatives[0]!.phases[0]!.id },
+    ];
+    expect((await load()).schedule).toMatchObject(expected);
+    expect((await getPlan(team.dentist, plan.id, 1)).schedule).toMatchObject(expected);
+  });
+
+  it("refuses a per-phase schedule when no phase has an accepted amount", async () => {
+    const d = await draft();
+    await d.line("whitening", { discount: "100" });
+    await presentPlan(team.coordinator, d.plan.id, {});
+    const alternative = (await d.load()).version.alternatives[0]!;
+    await acceptPlan(team.coordinator, d.plan.id, {
+      alternativeId: alternative.id,
+      lineIds: alternative.phases.flatMap((p) => p.lines.map((l) => l.id)),
+      evidence: "signature_on_paper",
+      channel: "in_person",
+      signerName: "Plan Patient",
+    });
+    await refuses(schedulePerPhase(team.coordinator, d.plan.id), "schedule_mismatch");
+    expect((await d.load()).schedule).toEqual([]);
   });
 
   it("refuses cash of 1,000 € or more for one plan, even in parts", async () => {
