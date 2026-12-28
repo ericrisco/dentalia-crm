@@ -14,6 +14,13 @@ export async function createLeadAction(_state: FormState, data: FormData): Promi
   return result;
 }
 
+export async function updateLeadAction(id: string, _state: FormState, data: FormData): Promise<FormState> {
+  const result = await act((ctx) => leads.updateLead(ctx, id, fields(data)));
+  // A redirect rejects the action in the browser, so the lead page says it was saved.
+  if (result.status === "ok") redirect(`/leads/${id}?updated=1`);
+  return result;
+}
+
 export const logContactAction = async (id: string, _state: FormState, data: FormData) =>
   act((ctx) => leads.logContact(ctx, id, fields(data)));
 export const assignLeadAction = async (id: string, _state: FormState, data: FormData) =>

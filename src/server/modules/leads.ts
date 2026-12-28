@@ -11,6 +11,7 @@ import {
   type LeadStage,
   LOCALES,
 } from "@/lib/domain";
+import { diff } from "@/server/audit";
 import { authorize, type Ctx, write, type WriteCtx } from "@/server/context";
 import { t } from "@/server/db";
 import { AppError } from "@/server/errors";
@@ -18,26 +19,43 @@ import * as v from "@/server/validation";
 import { createPatient, findPatient, type PatientInput } from "./patients";
 import { cancelCadence, startCadence } from "./cadences";
 
-export const leadInput = z
-  .object({
-    name: v.text(120),
-    email: v.optionalEmail.default(null),
-    phone: v.optionalPhone.default(null),
-    source: z.enum(LEAD_SOURCES, "required"),
-    subSource: v.optionalText(80).default(null),
-    campaign: v.optionalText(120).default(null),
-    gclid: v.optionalText(200).default(null),
-    fbclid: v.optionalText(200).default(null),
-    referrerPatientId: v.optionalUuid.default(null),
-    interest: z.enum(LEAD_INTERESTS).default("other"),
-    message: v.optionalText(2000).default(null),
-    preferredLocale: z.enum(LOCALES).default("es-ES"),
-    marketingConsent: v.checkbox.default(false),
-    ownerId: v.optionalUuid.default(null),
-    externalId: v.optionalText(120).default(null),
-  })
-  .refine((lead) => lead.phone !== null || lead.email !== null, { error: "phone_or_email", path: ["phone"] });
+const leadFields = z.object({
+  name: v.text(120),
+  email: v.optionalEmail.default(null),
+  phone: v.optionalPhone.default(null),
+  source: z.enum(LEAD_SOURCES, "required"),
+  subSource: v.optionalText(80).default(null),
+  campaign: v.optionalText(120).default(null),
+  gclid: v.optionalText(200).default(null),
+  fbclid: v.optionalText(200).default(null),
+  referrerPatientId: v.optionalUuid.default(null),
+  interest: z.enum(LEAD_INTERESTS).default("other"),
+  message: v.optionalText(2000).default(null),
+  preferredLocale: z.enum(LOCALES).default("es-ES"),
+  marketingConsent: v.checkbox.default(false),
+  ownerId: v.optionalUuid.default(null),
+  externalId: v.optionalText(120).default(null),
+});
+const reachable = <T extends { phone: string | null; email: string | null }>(lead: T) =>
+  lead.phone !== null || lead.email !== null;
+const phoneOrEmail = { error: "phone_or_email", path: ["phone"] };
+
+export const leadInput = leadFields.refine(reachable, phoneOrEmail);
 export type LeadInput = z.input<typeof leadInput>;
+
+/** What a person may correct on an existing lead. Attribution ids, consent, owner and the message stay. */
+export const leadDetailsInput = leadFields
+  .pick({
+    name: true,
+    email: true,
+    phone: true,
+    source: true,
+    interest: true,
+    campaign: true,
+    preferredLocale: true,
+  })
+  .refine(reachable, phoneOrEmail);
+export type LeadDetailsInput = z.input<typeof leadDetailsInput>;
 
 export const leadFilters = z.object({
   q: z.string().trim().max(100).catch(""),
@@ -205,6 +223,33 @@ export async function createLead(ctx: Ctx | WriteCtx, input: LeadInput) {
     w.activity({ type: "lead.created", leadId: lead.id, payload: { source: lead.source } });
     await startCadence(w, "lead_created", { leadId: lead.id });
     return lead;
+  });
+}
+
+/** Corrects a mistyped or badly imported lead. A converted lead is corrected in its patient record. */
+export async function updateLead(ctx: Ctx, id: string, input: LeadDetailsInput) {
+  authorize(ctx, "leads:write");
+  const data = leadDetailsInput.parse(input);
+  return write(ctx, async (w) => {
+    const before = await findLead(w, id);
+    if (before.patientId || before.stage === "converted") throw new AppError("lead_closed");
+    const row = { ...data, phoneNormalized: normalizePhone(data.phone) };
+    await w.db
+      .update(t.leads)
+      .set(row)
+      .where(and(eq(t.leads.id, id), eq(t.leads.clinicId, w.clinic.id)));
+    w.audit({
+      action: "lead.updated",
+      entity: "lead",
+      entityId: id,
+      changes: diff<Record<string, unknown>>(before, row, [
+        "name",
+        "phone",
+        "phoneNormalized",
+        "email",
+        "interest",
+      ]),
+    });
   });
 }
 
