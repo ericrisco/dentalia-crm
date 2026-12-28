@@ -65,6 +65,12 @@ describe("messages", () => {
     expect(placeholders(english.get("agenda.confirmList.subtitle")!)).toEqual(["count:plural"]);
   });
 
+  it("name the Excel CSV format in English in the English text", () => {
+    const text = english.get("errors.csv_encoding");
+    expect(text).toContain("“CSV UTF-8 (Comma delimited)”");
+    expect(text).not.toContain("delimitado");
+  });
+
   it("name every action the access log can hold", () => {
     const source = globSync("src/server/**/*.ts").map((file) => readFileSync(file, "utf8"));
     const actions = source

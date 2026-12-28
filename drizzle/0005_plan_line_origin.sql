@@ -1,0 +1,2 @@
+ALTER TABLE "plan_lines" ADD COLUMN "origin_line_id" uuid;--> statement-breakpoint
+ALTER TABLE "plan_lines" ADD CONSTRAINT "plan_lines_origin_fk" FOREIGN KEY ("clinic_id","origin_line_id") REFERENCES "public"."plan_lines"("clinic_id","id") ON DELETE no action ON UPDATE no action;
