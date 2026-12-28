@@ -5,6 +5,7 @@ import { noRequest } from "@/server/context";
 import { type Database, t } from "@/server/db";
 import { handleMcp } from "@/server/mcp/server";
 import { TOOLS } from "@/server/mcp/tools";
+import { bookAppointment, setAppointmentStatus, visitsToConfirm } from "@/server/modules/agenda";
 import { approveDraft, listDrafts, rejectDraft } from "@/server/modules/drafts";
 import { createLead, findLead } from "@/server/modules/leads";
 import { createPatient } from "@/server/modules/patients";
@@ -174,6 +175,27 @@ describe("reading", () => {
       expect(result.isError, `${name}: ${result.content[0]!.text}`).toBeFalsy();
       expect(JSON.stringify(result), name).not.toContain("CLINICAL-SECRET");
     }
+  });
+
+  it("counts tomorrow's unconfirmed visits exactly as the confirmation list does", async () => {
+    const visit = (time: string) =>
+      bookAppointment(team.receptionist, {
+        patientId,
+        chairId: team.chair.id,
+        professionalId: team.dentist.actor.userId!,
+        type: "treatment",
+        day: "2026-01-15",
+        time,
+        durationMinutes: 30,
+      });
+    await visit("10:00");
+    await visit("11:00");
+    await setAppointmentStatus(team.receptionist, (await visit("12:00")).appointment.id, "confirmed");
+    const { token } = await issue(["appointments:read"]);
+    const huddle = (await call(token, "daily_huddle")).structuredContent!;
+    const list = await visitsToConfirm(team.owner, "2026-01-15");
+    expect(list).toHaveLength(2);
+    expect(huddle.unconfirmed_tomorrow).toBe(list.length);
   });
 
   it("leaves an audit row for each call and each denial", async () => {

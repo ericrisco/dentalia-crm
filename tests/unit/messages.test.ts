@@ -58,6 +58,13 @@ describe("messages", () => {
     expect(untranslated).toEqual([]);
   });
 
+  it("give the list of visits to confirm real Spanish and plural counts", () => {
+    const keys = [...english.keys()].filter((key) => key.startsWith("agenda.confirmList."));
+    expect(keys.length).toBeGreaterThan(8);
+    expect(keys.filter((key) => spanish.get(key) === english.get(key))).toEqual([]);
+    expect(placeholders(english.get("agenda.confirmList.subtitle")!)).toEqual(["count:plural"]);
+  });
+
   it("name the Excel CSV format in English in the English text", () => {
     const text = english.get("errors.csv_encoding");
     expect(text).toContain("“CSV UTF-8 (Comma delimited)”");

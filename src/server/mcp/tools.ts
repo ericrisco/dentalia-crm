@@ -12,7 +12,7 @@ import {
 import { fullName, planRef } from "@/lib/format";
 import { addDays, dayOf, timeOf, today } from "@/lib/time";
 import { can, type Ctx } from "@/server/context";
-import { listAppointments } from "@/server/modules/agenda";
+import { listAppointments, visitsToConfirm } from "@/server/modules/agenda";
 import { leadBoard, planBoard, quotesToFollowUp } from "@/server/modules/boards";
 import { proposeDraft } from "@/server/modules/drafts";
 import { headline, parsePeriod, previousPeriod, recallCompliance } from "@/server/modules/kpis";
@@ -464,10 +464,8 @@ export const TOOLS: Tool[] = [
     input: {},
     run: async (ctx) => {
       const day = today(ctx.clinic.timezone, ctx.now());
-      const tomorrow = addDays(day, 1);
-      const visits = await listAppointments(ctx, { from: day, to: tomorrow, live: true });
-      const on = (d: string) =>
-        visits.filter((row) => dayOf(row.appointment.startsAt, ctx.clinic.timezone) === d);
+      const visits = await listAppointments(ctx, { from: day, to: day, live: true });
+      const unconfirmed = await visitsToConfirm(ctx, addDays(day, 1));
       const leads = has(ctx, "leads:read") ? await listLeads(ctx, leadFilters.parse({ late: "1" })) : null;
       const tasks = has(ctx, "tasks:read")
         ? await listTasks(ctx, { owner: "all", due: "today", page: 1 }, 1)
@@ -475,14 +473,16 @@ export const TOOLS: Tool[] = [
       const quotes = has(ctx, "plans:read") ? await quotesToFollowUp(ctx, day, 5) : null;
       return {
         date: day,
-        appointments_today: on(day).map(({ appointment, professional, chair }) => ({
-          time: timeOf(appointment.startsAt, ctx.clinic.timezone),
-          type: appointment.type,
-          status: appointment.status,
-          professional: professional.name,
-          chair: chair.name,
-        })),
-        unconfirmed_tomorrow: on(tomorrow).filter((row) => row.appointment.status === "booked").length,
+        appointments_today: visits
+          .filter((row) => dayOf(row.appointment.startsAt, ctx.clinic.timezone) === day)
+          .map(({ appointment, professional, chair }) => ({
+            time: timeOf(appointment.startsAt, ctx.clinic.timezone),
+            type: appointment.type,
+            status: appointment.status,
+            professional: professional.name,
+            chair: chair.name,
+          })),
+        unconfirmed_tomorrow: unconfirmed.length,
         leads_waiting_too_long: leads?.total,
         tasks: tasks ? { today: tasks.counts.today, overdue: tasks.counts.overdue } : undefined,
         quotes_to_follow_up: quotes ? { count: quotes.total, euros: euros(quotes.cents) } : undefined,

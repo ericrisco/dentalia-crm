@@ -10,9 +10,11 @@ import {
   listProfessionals,
   rescheduleAppointment,
   setAppointmentStatus,
+  visitsToConfirm,
   withVisitHolders,
 } from "@/server/modules/agenda";
 import { saveChair } from "@/server/modules/clinic";
+import { createLead } from "@/server/modules/leads";
 import { createPatient, findPatient } from "@/server/modules/patients";
 import { listLapsed, listRecall, saveRecall } from "@/server/modules/recall";
 import {
@@ -25,7 +27,7 @@ import {
 } from "@/server/modules/tasks";
 import { addNote, patientNotes, timeline } from "@/server/modules/timeline";
 import { setUserActive } from "@/server/modules/users";
-import { at, makeCadence, makeCatalogue, makeTeam, testDatabase } from "../support/db";
+import { at, ctxFor, makeCadence, makeCatalogue, makeTeam, makeUser, testDatabase } from "../support/db";
 import { refuses } from "../support/expect";
 
 let db: Database;
@@ -127,6 +129,75 @@ describe("booking", () => {
     });
     const [row] = await listAppointments(team.receptionist, { from: "2026-01-28", to: "2026-01-28" });
     expect(row).toMatchObject({ chair: { id: team.chair2.id }, appointment: { status: "booked" } });
+  });
+});
+
+describe("visits to confirm", () => {
+  it("lists booked patient and lead visits of one day and drops a visit once confirmed", async () => {
+    const day = "2026-02-10";
+    const own = (
+      await createPatient(team.receptionist, {
+        firstName: "Confirm",
+        lastName: "Me",
+        phone: "+34 600 111 222",
+        preferredChannel: "whatsapp",
+      })
+    ).id;
+    const lead = await createLead(team.receptionist, {
+      name: "First Visit Lead",
+      phone: "+34 600 333 444",
+      source: "web_form",
+    });
+    const patientVisit = (await book({ patientId: own, day, time: "11:00" })).appointment;
+    const leadVisit = (
+      await book({ patientId: null, leadId: lead.id, type: "first_visit_free", day, time: "09:30" })
+    ).appointment;
+    const confirmed = (await book({ patientId: own, day, time: "12:00" })).appointment;
+    await setAppointmentStatus(team.receptionist, confirmed.id, "confirmed");
+    const cancelled = (await book({ patientId: own, day, time: "13:00" })).appointment;
+    await setAppointmentStatus(team.receptionist, cancelled.id, "cancelled");
+    await book({ patientId: own, day: "2026-02-11", time: "11:00" });
+
+    const rows = await visitsToConfirm(team.receptionist, day);
+    expect(rows.map((row) => row.appointment.id)).toEqual([leadVisit.id, patientVisit.id]);
+    expect(rows[0]).toMatchObject({
+      patient: null,
+      lead: { name: "First Visit Lead", phone: "+34 600 333 444" },
+    });
+    expect(rows[1]).toMatchObject({ patient: { preferredChannel: "whatsapp", phone: "+34 600 111 222" } });
+
+    await setAppointmentStatus(team.receptionist, patientVisit.id, "confirmed");
+    expect((await visitsToConfirm(team.receptionist, day)).map((row) => row.appointment.id)).toEqual([
+      leadVisit.id,
+    ]);
+  });
+
+  it("shows a visiting dentist only their own visits and lets only agenda writers change them", async () => {
+    const day = "2026-02-12";
+    const external = team.external.actor.userId!;
+    const mine = (await book({ day, time: "10:00", chairId: team.chair2.id, professionalId: external }))
+      .appointment;
+    const other = (await book({ day, time: "11:00" })).appointment;
+    const ids = async (ctx: typeof team.receptionist) =>
+      (await visitsToConfirm(ctx, day)).map((row) => row.appointment.id);
+    expect(await ids(team.receptionist)).toEqual([mine.id, other.id]);
+    expect(await ids(team.external)).toEqual([mine.id]);
+    await refuses(visitsToConfirm(team.dpo, day), "forbidden");
+
+    const assistant = ctxFor(db, team.clinic, await makeUser(db, team.clinic, ["assistant"]));
+    expect(await ids(assistant)).toEqual([mine.id, other.id]);
+    await refuses(setAppointmentStatus(assistant, other.id, "confirmed"), "forbidden");
+    await refuses(setAppointmentStatus(team.external, mine.id, "confirmed"), "forbidden");
+    // Even allowed to write the agenda, a visiting dentist cannot reach another dentist's visit.
+    const writer = {
+      ...team.external,
+      actor: {
+        ...team.external.actor,
+        permissions: new Set([...team.external.actor.permissions, "agenda:write" as const]),
+      },
+    };
+    await refuses(setAppointmentStatus(writer, other.id, "confirmed"), "not_found");
+    expect(await ids(team.receptionist)).toEqual([mine.id, other.id]);
   });
 });
 

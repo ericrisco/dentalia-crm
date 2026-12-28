@@ -46,6 +46,7 @@ function appointmentQuery(ctx: Ctx) {
         firstName: t.patients.firstName,
         lastName: t.patients.lastName,
         phone: t.patients.phone,
+        preferredChannel: t.patients.preferredChannel,
         noShowCount: t.patients.noShowCount,
         safetyAlert: t.patients.safetyAlert,
       },
@@ -81,6 +82,15 @@ export async function listAppointments(
       ),
     )
     .orderBy(asc(t.appointments.startsAt));
+}
+
+/** Visits of one clinic day still waiting for the patient's confirmation: reception phones them the day before. */
+export async function visitsToConfirm(ctx: Ctx, day: string) {
+  const visits = await listAppointments(ctx, { from: day, to: day });
+  return visits.filter(
+    (item) =>
+      item.appointment.status === "booked" && dayOf(item.appointment.startsAt, ctx.clinic.timezone) === day,
+  );
 }
 
 export async function patientAppointments(ctx: Ctx, patientId: string) {

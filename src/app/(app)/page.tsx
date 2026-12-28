@@ -17,6 +17,7 @@ import {
   acceptedWithoutVisit,
   listAppointments,
   listChairs,
+  visitsToConfirm,
   withVisitHolders,
 } from "@/server/modules/agenda";
 import { quotesToFollowUp } from "@/server/modules/boards";
@@ -32,25 +33,26 @@ export default async function TodayPage() {
   const { timezone, opensAt, closesAt, leadSlaMinutes } = ctx.clinic;
   const now = ctx.now();
   const day = today(timezone, now);
+  const next = addDays(day, 1);
+  const agenda = can(ctx, "agenda:read");
   const money = can(ctx, "plans:read") && can(ctx, "money:read");
-  const [t, nav, interests, sources, format, visits, chairs, leads, quotes, tasks, idle] = await Promise.all([
-    getTranslations("today"),
-    getTranslations("nav"),
-    getTranslations("enums.leadInterest"),
-    getTranslations("enums.leadSource"),
-    formatters(ctx),
-    can(ctx, "agenda:read") ? listAppointments(ctx, { from: day, to: addDays(day, 1) }) : [],
-    listChairs(ctx),
-    can(ctx, "leads:read") ? waitingLeads(ctx, 5) : null,
-    money ? quotesToFollowUp(ctx, day, 5) : null,
-    can(ctx, "tasks:read") ? listTasks(ctx, { owner: "mine", due: "today", page: 1 }, 6) : null,
-    money ? acceptedWithoutVisit(ctx, 4) : null,
-  ]);
+  const [t, nav, interests, sources, format, visits, tomorrow, chairs, leads, quotes, tasks, idle] =
+    await Promise.all([
+      getTranslations("today"),
+      getTranslations("nav"),
+      getTranslations("enums.leadInterest"),
+      getTranslations("enums.leadSource"),
+      formatters(ctx),
+      agenda ? listAppointments(ctx, { from: day, to: day }) : [],
+      agenda ? visitsToConfirm(ctx, next) : [],
+      listChairs(ctx),
+      can(ctx, "leads:read") ? waitingLeads(ctx, 5) : null,
+      money ? quotesToFollowUp(ctx, day, 5) : null,
+      can(ctx, "tasks:read") ? listTasks(ctx, { owner: "mine", due: "today", page: 1 }, 6) : null,
+      money ? acceptedWithoutVisit(ctx, 4) : null,
+    ]);
   const todays = visits.filter((item) => dayOf(item.appointment.startsAt, timezone) === day);
   const live = todays.filter((item) => !item.appointment.status.includes("cancelled"));
-  const tomorrow = visits.filter(
-    (item) => dayOf(item.appointment.startsAt, timezone) !== day && item.appointment.status === "booked",
-  );
   const upcoming = live.filter(
     (item) => item.appointment.endsAt > now && item.appointment.status !== "attended",
   );
@@ -86,7 +88,14 @@ export default async function TodayPage() {
             flush
             title={t("rooms")}
             description={
-              tomorrow.length > 0 ? t("unconfirmedTomorrow", { count: tomorrow.length }) : t("allConfirmed")
+              <Link
+                href={`/agenda/confirm?date=${next}`}
+                className="text-accent underline underline-offset-4"
+              >
+                {tomorrow.length > 0
+                  ? t("unconfirmedTomorrow", { count: tomorrow.length })
+                  : t("allConfirmed")}
+              </Link>
             }
             actions={
               <Button asChild size="sm" variant="ghost">
