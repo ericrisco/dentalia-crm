@@ -189,6 +189,23 @@ async function openTask(w: WriteCtx, id: string) {
   return task;
 }
 
+/** The next open follow-up of the same quote becomes the date shown on its card. */
+async function refreshPlanFollowup(w: WriteCtx, planId: string) {
+  if (!can(w, "plans:read")) return;
+  const [next] = await w.db
+    .select({ dueOn: t.tasks.dueOn })
+    .from(t.tasks)
+    .where(and(eq(t.tasks.planId, planId), eq(t.tasks.status, "open")))
+    .orderBy(asc(t.tasks.dueOn))
+    .limit(1);
+  await w.db
+    .update(t.treatmentPlans)
+    .set({ nextFollowupOn: next?.dueOn ?? null })
+    .where(
+      and(eq(t.treatmentPlans.id, planId), inArray(t.treatmentPlans.stage, ["presented", "negotiation"])),
+    );
+}
+
 export async function completeTask(ctx: Ctx, id: string, outcome: unknown) {
   authorize(ctx, "tasks:write");
   const result = v.optionalText(300).parse(outcome);
@@ -208,24 +225,7 @@ export async function completeTask(ctx: Ctx, id: string, outcome: unknown) {
         payload: { title: task.title, outcome: result },
       });
     }
-    // The next open follow-up of the same quote becomes the date shown on its card.
-    if (task.planId && can(w, "plans:read")) {
-      const [next] = await w.db
-        .select({ dueOn: t.tasks.dueOn })
-        .from(t.tasks)
-        .where(and(eq(t.tasks.planId, task.planId), eq(t.tasks.status, "open")))
-        .orderBy(asc(t.tasks.dueOn))
-        .limit(1);
-      await w.db
-        .update(t.treatmentPlans)
-        .set({ nextFollowupOn: next?.dueOn ?? null })
-        .where(
-          and(
-            eq(t.treatmentPlans.id, task.planId),
-            inArray(t.treatmentPlans.stage, ["presented", "negotiation"]),
-          ),
-        );
-    }
+    if (task.planId) await refreshPlanFollowup(w, task.planId);
   });
 }
 
@@ -242,6 +242,7 @@ export async function postponeTask(ctx: Ctx, id: string, dueOn: unknown) {
       patientId: task.patientId,
       changes: { dueOn: { from: task.dueOn, to: next } },
     });
+    if (task.planId) await refreshPlanFollowup(w, task.planId);
   });
 }
 

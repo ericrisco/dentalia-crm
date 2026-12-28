@@ -8,6 +8,7 @@ import { headline } from "@/server/modules/kpis";
 import { saveProcedure, setPrice } from "@/server/modules/catalogue";
 import { createPatient, listPatients } from "@/server/modules/patients";
 import { saveRecall } from "@/server/modules/recall";
+import { completeTask, createTask, postponeTask } from "@/server/modules/tasks";
 import {
   acceptPlan,
   activateAlternative,
@@ -191,6 +192,43 @@ describe("a presented quote", () => {
       nextFollowupOn: "2026-01-16",
       presenterId: team.coordinator.actor.userId,
     });
+  });
+
+  it("moves the date on the card when a follow-up call is postponed", async () => {
+    const { plan, load } = await presented();
+    const [first] = await db
+      .select()
+      .from(t.tasks)
+      .where(and(eq(t.tasks.planId, plan.id), eq(t.tasks.dueOn, "2026-01-16")));
+    await postponeTask(team.coordinator, first!.id, "2026-01-30");
+    expect((await load()).plan.nextFollowupOn).toBe("2026-01-21");
+    const audit = await db
+      .select()
+      .from(t.auditLog)
+      .where(and(eq(t.auditLog.action, "task.postponed"), eq(t.auditLog.entityId, first!.id)));
+    expect(audit.map((row) => row.changes)).toEqual([{ dueOn: { from: "2026-01-16", to: "2026-01-30" } }]);
+    const [second] = await db
+      .select()
+      .from(t.tasks)
+      .where(and(eq(t.tasks.planId, plan.id), eq(t.tasks.dueOn, "2026-01-21")));
+    await completeTask(team.coordinator, second!.id, null);
+    await postponeTask(team.coordinator, first!.id, "2026-02-04");
+    expect((await load()).plan.nextFollowupOn).toBe("2026-02-04");
+  });
+
+  it("leaves the card alone when the postponed call is of an accepted quote or of no quote", async () => {
+    const { plan, load, accept } = await presented();
+    const loose = await createTask(team.coordinator, { title: "Call back", dueOn: "2026-01-15" });
+    await postponeTask(team.coordinator, loose.id, "2026-01-20");
+    expect((await load()).plan.nextFollowupOn).toBe("2026-01-16");
+    await accept();
+    const call = await createTask(team.coordinator, {
+      title: "Call about the visit",
+      dueOn: "2026-02-01",
+      planId: plan.id,
+    });
+    await postponeTask(team.coordinator, call.id, "2026-02-10");
+    expect((await load()).plan).toMatchObject({ stage: "accepted", nextFollowupOn: null });
   });
 
   it("moves follow-ups that land on a weekend to Monday when the clinic skips weekends", async () => {
