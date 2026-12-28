@@ -515,6 +515,34 @@ describe("treatment and money", () => {
     ]);
   });
 
+  it("schedules one payment per phase from the accepted version while a new one is drafted", async () => {
+    const { plan, accept, load, version } = await presented();
+    await accept();
+    await createNewVersion(team.dentist, plan.id);
+    await schedulePerPhase(team.coordinator, plan.id);
+    const expected = [
+      { amountCents: 128_000, dueOn: "2026-01-14", phaseId: version.alternatives[0]!.phases[0]!.id },
+    ];
+    expect((await load()).schedule).toMatchObject(expected);
+    expect((await getPlan(team.dentist, plan.id, 1)).schedule).toMatchObject(expected);
+  });
+
+  it("refuses a per-phase schedule when no phase has an accepted amount", async () => {
+    const d = await draft();
+    await d.line("whitening", { discount: "100" });
+    await presentPlan(team.coordinator, d.plan.id, {});
+    const alternative = (await d.load()).version.alternatives[0]!;
+    await acceptPlan(team.coordinator, d.plan.id, {
+      alternativeId: alternative.id,
+      lineIds: alternative.phases.flatMap((p) => p.lines.map((l) => l.id)),
+      evidence: "signature_on_paper",
+      channel: "in_person",
+      signerName: "Plan Patient",
+    });
+    await refuses(schedulePerPhase(team.coordinator, d.plan.id), "schedule_mismatch");
+    expect((await d.load()).schedule).toEqual([]);
+  });
+
   it("refuses cash of 1,000 € or more for one plan, even in parts", async () => {
     const { plan, accept, load } = await presented();
     await accept();

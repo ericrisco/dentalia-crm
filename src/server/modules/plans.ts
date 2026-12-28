@@ -1126,8 +1126,12 @@ export async function saveSchedule(ctx: Ctx, planId: string, input: z.input<type
 
 /** Default schedule: one payment per phase, a month apart, so money follows the work. */
 export async function schedulePerPhase(ctx: Ctx, planId: string) {
-  const { plan, version } = await getPlan(ctx, planId);
-  if (plan.acceptedCents === null) throw new AppError("plan_not_presented");
+  authorize(ctx, "plans:commercial");
+  const plan = await findPlan(ctx, planId);
+  // The version in force, not the newest: a draft of a new version has its lines back to pending.
+  const accepted = (await versionsOf(ctx, planId)).find((row) => row.status === "accepted");
+  if (plan.acceptedCents === null || !accepted) throw new AppError("plan_not_presented");
+  const version = await loadVersion(ctx, accepted);
   const start = today(ctx.clinic.timezone, ctx.now());
   const phases = version.alternatives.find((a) => a.isActive)?.phases ?? [];
   const items = phases
@@ -1142,6 +1146,9 @@ export async function schedulePerPhase(ctx: Ctx, planId: string) {
       dueOn: addMonths(start, index),
       phaseId: phase.id,
     }));
+  // saveSchedule takes an empty list as "clear the schedule"; here it would report success for nothing.
+  if (items.length === 0)
+    throw new AppError("schedule_mismatch", { scheduled: 0, accepted: plan.acceptedCents });
   await saveSchedule(ctx, planId, { items });
 }
 
