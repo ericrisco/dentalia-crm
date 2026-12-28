@@ -23,7 +23,7 @@ import { AppError, pgError } from "@/server/errors";
 import { canOwnPlans, canTreat } from "@/server/permissions";
 import * as v from "@/server/validation";
 import { rolesOf } from "../auth/sessions";
-import { startCadence } from "./cadences";
+import { cancelCadence, startCadence } from "./cadences";
 import { findProcedure } from "./catalogue";
 import { findLead, setLeadStage } from "./leads";
 import { findPatient } from "./patients";
@@ -252,6 +252,10 @@ export async function bookAppointment(ctx: Ctx, input: AppointmentInput) {
         .returning();
       if (!appointment) throw new AppError("conflict");
       record(w, appointment, "appointment.booked");
+      // A booked visit answers the calls that were meant to get one booked.
+      if (lead) await cancelCadence(w, "lead_created", { leadId: lead.id });
+      if (patientId) await cancelCadence(w, "no_show", { patientId });
+      else if (lead) await cancelCadence(w, "no_show", { leadId: lead.id });
       if (
         lead &&
         FIRST_VISIT_TYPES.includes(data.type) &&
