@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { consentAction, noteAction, patientStatusAction, recallAction } from "@/app/(app)/patients/actions";
-import { CHANNELS, CONSENT_KINDS, type ConsentKind, type NoteKind, RECALL_TYPES } from "@/lib/domain";
+import { CHANNELS, type ConsentKind, type NoteKind, RECALL_TYPES } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -128,7 +128,6 @@ export function ConsentRow({
     </li>
   );
 }
-export const CONSENT_ORDER = CONSENT_KINDS;
 
 export function RecallDialog({
   patientId,

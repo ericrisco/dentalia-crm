@@ -133,6 +133,7 @@
     "scope_not_allowed": "You cannot give a permission you do not have.",
     "already_decided": "Someone has already decided on this draft.",
     "csv_invalid": "We cannot read that file. It needs a header row with at least “name”.",
+    "csv_encoding": "We cannot read the characters in that file. Save it as “CSV UTF-8 (delimitado por comas)” and import it again.",
     "csv_too_large": "The file is too large. The limit is {max} rows.",
     "file_required": "Choose a file.",
     "name_taken": "That name is already in use.",
@@ -508,7 +509,9 @@
     "doneOn": "Done {date}",
     "fromCadence": "Automatic follow-up",
     "openTitle": "Open tasks",
-    "openNone": "No open tasks."
+    "openNone": "No open tasks.",
+    "teamHas": "{count, plural, one {The team has # task in this tab.} other {The team has # tasks in this tab.}}",
+    "seeEveryone": "See everyone's tasks"
   },
   "timeline": {
     "title": "History",
@@ -959,6 +962,7 @@
     "chair": "Room",
     "grid": "Agenda by time",
     "free": "No visits.",
+    "inactive": "Inactive",
     "noColumnsTitle": "Add a room and a professional first",
     "noColumnsBody": "Rooms are set up in Settings. Professionals are the staff with a dentist or hygienist role.",
     "for": "For",

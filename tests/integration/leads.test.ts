@@ -27,6 +27,7 @@ import { refuses } from "../support/expect";
 let db: Database;
 let team: Awaited<ReturnType<typeof makeTeam>>;
 let phone = 600_000_000;
+const utf8 = (text: string) => new TextEncoder().encode(text);
 const newLead = (over: Partial<Parameters<typeof createLead>[1]> = {}) =>
   createLead(team.receptionist, {
     name: "Marcos Vidal Roca",
@@ -216,14 +217,40 @@ describe("CSV import", () => {
   it("imports good rows and explains the bad ones by line", async () => {
     const csv =
       "Name;Phone;Email;Source\nAna Ruiz;611222333;;referral\nNo Contact;;;phone\nBad Source;611222334;;carrier_pigeon\n";
-    expect(await importLeads(team.receptionist, csv)).toEqual({
+    expect(await importLeads(team.receptionist, utf8(csv))).toEqual({
       imported: 1,
       errors: [
         { line: 3, field: "phone", code: "phone_or_email" },
         { line: 4, field: "source", code: "required" },
       ],
     });
-    await refuses(importLeads(team.receptionist, "foo,bar\n1,2\n"), "csv_invalid");
-    await refuses(importLeads(team.hygienist, csv), "forbidden");
+    await refuses(importLeads(team.receptionist, utf8("foo,bar\n1,2\n")), "csv_invalid");
+    await refuses(importLeads(team.hygienist, utf8(csv)), "forbidden");
+  });
+
+  const names = async (q: string) =>
+    (await listLeads(team.receptionist, { q, page: 1 })).rows.map((row) => row.lead.name);
+
+  it("reads a file Excel saved as Windows-1252 without breaking the accents", async () => {
+    // Í, ñ and ú have the same code points in Windows-1252 and Latin-1.
+    const bytes = new Uint8Array(Buffer.from("name;phone\r\nÍñigo Muñoz;611222999\r\n", "latin1"));
+    expect(await importLeads(team.receptionist, bytes)).toEqual({ imported: 1, errors: [] });
+    expect(await names("Muñoz")).toEqual(["Íñigo Muñoz"]);
+    expect(await names("munoz")).toEqual(["Íñigo Muñoz"]);
+  });
+
+  it("reads UTF-8 files with and without a BOM", async () => {
+    await importLeads(team.receptionist, utf8("name;phone\nÍñiga Muñiz;611222998\n"));
+    await importLeads(team.receptionist, utf8("﻿name;phone\nÍñigu Muñuz;611222997\n"));
+    expect(await names("Íñiga Muñiz")).toEqual(["Íñiga Muñiz"]);
+    expect(await names("Íñigu Muñuz")).toEqual(["Íñigu Muñuz"]);
+  });
+
+  it("refuses a file whose characters cannot be read, and creates nothing", async () => {
+    await refuses(
+      importLeads(team.receptionist, utf8("name;phone\nRo�a Broken;611222996\n")),
+      "csv_encoding",
+    );
+    expect(await names("Broken")).toEqual([]);
   });
 });

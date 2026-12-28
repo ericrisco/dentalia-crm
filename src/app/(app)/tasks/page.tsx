@@ -3,13 +3,14 @@ import { getTranslations } from "next-intl/server";
 import { LinkTabs, Pagination } from "@/components/app/filters";
 import { NewTask } from "@/components/app/task-dialog";
 import { TaskList } from "@/components/app/task-list";
+import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, Panel } from "@/components/ui/layout";
 import { formatters } from "@/i18n/format";
 import { today } from "@/lib/time";
 import { cn, query } from "@/lib/utils";
 import { requirePage } from "@/server/auth/current";
 import { can } from "@/server/context";
-import { listTasks, taskFilters } from "@/server/modules/tasks";
+import { listTasks, taskFilters, teamOnlyCount } from "@/server/modules/tasks";
 import { staffOptions } from "@/server/modules/users";
 import { PAGE_SIZE } from "@/server/validation";
 import Link from "next/link";
@@ -32,6 +33,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   ]);
   const day = today(ctx.clinic.timezone, ctx.now());
   const canWrite = can(ctx, "tasks:write");
+  const teamCount = teamOnlyCount(filters, tasks);
   return (
     <>
       <PageHeader title={nav("tasks")} subtitle={t("subtitle")}>
@@ -66,7 +68,21 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         }))}
       />
       {tasks.rows.length === 0 ? (
-        <EmptyState title={t(`emptyTitle.${filters.due}`)}>{t("emptyBody")}</EmptyState>
+        <EmptyState
+          title={t(`emptyTitle.${filters.due}`)}
+          action={
+            teamCount > 0 ? (
+              <>
+                <p>{t("teamHas", { count: teamCount })}</p>
+                <Button asChild>
+                  <Link href={`/tasks${query({ due: filters.due, owner: "all" })}`}>{t("seeEveryone")}</Link>
+                </Button>
+              </>
+            ) : undefined
+          }
+        >
+          {t("emptyBody")}
+        </EmptyState>
       ) : (
         <Panel flush>
           <TaskList

@@ -35,6 +35,6 @@ export async function importLeadsAction(_state: FormState, data: FormData): Prom
     const file = data.get("file");
     if (!(file instanceof File) || file.size === 0) throw new AppError("file_required", {}, "file");
     if (file.size > 1_000_000) throw new AppError("csv_too_large", { max: 1000 }, "file");
-    return importLeads(ctx, await file.text());
+    return importLeads(ctx, new Uint8Array(await file.arrayBuffer()));
   });
 }

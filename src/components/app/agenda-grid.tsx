@@ -4,6 +4,7 @@ import { type Formatters } from "@/i18n/format";
 import { minutesOf, timeOf } from "@/lib/time";
 import { cn, query } from "@/lib/utils";
 import { type AgendaItem } from "@/server/modules/agenda";
+import { Badge } from "../ui/badge";
 import { visitName } from "./chair-day";
 import { VisitStatusBadge } from "./status";
 
@@ -14,6 +15,8 @@ interface Column {
   isToday: boolean;
   chairId?: string;
   professionalId?: string;
+  /** A room or professional switched off that still holds visits on this day. */
+  inactive?: boolean;
   items: AgendaItem[];
 }
 
@@ -83,9 +86,12 @@ export function AgendaGrid({
                   "bg-accent-soft",
               )}
             >
-              <p className="truncate font-medium first-letter:uppercase" title={column.title}>
-                {column.title}
-              </p>
+              <div className="flex min-w-0 items-center gap-2">
+                <p className="truncate font-medium first-letter:uppercase" title={column.title}>
+                  {column.title}
+                </p>
+                {column.inactive ? <Badge tone="outline">{t("inactive")}</Badge> : null}
+              </div>
               <p className="text-sm text-muted">{t("count", { count: column.items.length })}</p>
             </div>
           ))}
@@ -182,7 +188,10 @@ export function AgendaGrid({
       <div className="space-y-6 md:hidden">
         {columns.map((column) => (
           <section key={column.id}>
-            <h2 className="mb-1 font-semibold first-letter:uppercase">{column.title}</h2>
+            <h2 className="mb-1 flex items-center gap-2 font-semibold">
+              <span className="inline-block first-letter:uppercase">{column.title}</span>
+              {column.inactive ? <Badge tone="outline">{t("inactive")}</Badge> : null}
+            </h2>
             {column.items.length === 0 ? <p className="text-muted">{t("free")}</p> : null}
             <ul className="divide-y divide-rule rounded-card border border-border empty:hidden">
               {column.items.map((item) => (

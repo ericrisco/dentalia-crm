@@ -70,6 +70,10 @@ for (const [device, viewport] of Object.entries({
       if (!record) continue;
       await page.goto(record);
       await check(`${prefix}[id]`);
+      if (prefix === "/patients/") {
+        await page.goto(`${record}?tab=privacy`);
+        await check("/patients/[id]?tab=privacy");
+      }
       if (prefix === "/plans/") {
         await page.goto(record.replace("/plans/", "/quote/"));
         await check("/quote/[id]");

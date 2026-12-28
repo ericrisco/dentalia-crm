@@ -133,6 +133,7 @@
     "scope_not_allowed": "No puedes dar un permiso que tú no tienes.",
     "already_decided": "Alguien ya ha decidido sobre este borrador.",
     "csv_invalid": "No podemos leer ese archivo. Necesita una fila de cabecera con al menos «name».",
+    "csv_encoding": "No podemos leer los caracteres de ese archivo. Guárdalo como «CSV UTF-8 (delimitado por comas)» e impórtalo de nuevo.",
     "csv_too_large": "El archivo es demasiado grande. El límite es de {max} filas.",
     "file_required": "Elige un archivo.",
     "name_taken": "Ese nombre ya está en uso.",
@@ -508,7 +509,9 @@
     "doneOn": "Hecha el {date}",
     "fromCadence": "Seguimiento automático",
     "openTitle": "Tareas abiertas",
-    "openNone": "No hay tareas abiertas."
+    "openNone": "No hay tareas abiertas.",
+    "teamHas": "{count, plural, one {El equipo tiene # tarea en esta pestaña.} other {El equipo tiene # tareas en esta pestaña.}}",
+    "seeEveryone": "Ver las de todos"
   },
   "timeline": {
     "title": "Historial",
@@ -959,6 +962,7 @@
     "chair": "Gabinete",
     "grid": "Agenda por horas",
     "free": "Sin citas.",
+    "inactive": "Inactivo",
     "noColumnsTitle": "Añade antes un gabinete y un profesional",
     "noColumnsBody": "Los gabinetes se configuran en Ajustes. Los profesionales son el personal con rol de odontología o higiene.",
     "for": "Para",
