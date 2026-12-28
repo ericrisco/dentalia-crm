@@ -204,6 +204,8 @@ export async function acceptanceByBand(ctx: Ctx, period: Period) {
 export async function bySource(ctx: Ctx, period: Period) {
   authorize(ctx, "kpis:read");
   const { start, end } = rangeOf(period.from, period.to, ctx.clinic.timezone);
+  // A visit booked from the patient's record after conversion has no lead_id; follow the lead to its patient.
+  const ofLead = sql`a.clinic_id = l.clinic_id and (a.lead_id = l.id or (l.patient_id is not null and a.patient_id = l.patient_id and a.booked_at >= l.created_at))`;
   const { rows } = await ctx.db.execute<{
     source: LeadSource;
     leads: string;
@@ -222,8 +224,8 @@ export async function bySource(ctx: Ctx, period: Period) {
       coalesce(x.patients, 0) as patients, coalesce(x.accepted_cents, 0) as accepted_cents, s.cents as spend_cents
     from (
       select l.source, count(*) as leads,
-        count(*) filter (where exists (select 1 from appointments a where a.lead_id = l.id and a.type like 'first_visit%')) as visits,
-        count(*) filter (where exists (select 1 from appointments a where a.lead_id = l.id and a.type like 'first_visit%' and a.status = 'attended')) as patients,
+        count(*) filter (where exists (select 1 from appointments a where ${ofLead} and a.type like 'first_visit%')) as visits,
+        count(*) filter (where exists (select 1 from appointments a where ${ofLead} and a.type like 'first_visit%' and a.status = 'attended')) as patients,
         sum((select coalesce(sum(p.accepted_cents), 0) from treatment_plans p where p.lead_id = l.id and p.accepted_at is not null)) as accepted_cents
       from l group by l.source
     ) x full join spend s on s.source = x.source
