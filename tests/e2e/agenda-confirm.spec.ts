@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { pageAs, session, unique } from "./people";
 
 test.use({ storageState: session("rocio") });
@@ -79,6 +79,35 @@ test("reception confirms tomorrow's visits from Today", async ({ page }) => {
   await expect(page).toHaveURL(/\/agenda\/confirm\?date=\d{4}-\d{2}-\d{2}$/);
   await page.getByRole("link", { name: "Tomorrow", exact: true }).click();
   await expect(page).toHaveURL(`/agenda/confirm?date=${tomorrow}`);
+});
+
+test("the Tomorrow button looks chosen only on tomorrow", async ({ page }) => {
+  const look = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { background: style.backgroundColor, weight: Number(style.fontWeight) };
+    });
+  await page.goto("/agenda/confirm");
+  const tomorrow = page.getByRole("link", { name: "Tomorrow", exact: true });
+  const show = page.getByRole("button", { name: "Show" });
+  await expect(tomorrow).toHaveAttribute("aria-current", "date");
+  const chosen = await look(tomorrow);
+  const plain = await look(show);
+  expect(chosen.background, "filled, not like Show").not.toBe(plain.background);
+  expect(chosen.weight, "bolder, a sign that is not colour").toBeGreaterThanOrEqual(600);
+
+  const url = page.url();
+  await page.getByRole("link", { name: "Next day" }).click();
+  await expect(page).not.toHaveURL(url);
+  await expect(tomorrow).not.toHaveAttribute("aria-current");
+  // The link is reused and Button has transition-colors: wait for the colour to settle.
+  const showLook = await look(show);
+  await expect.poll(() => look(tomorrow)).toEqual(showLook);
+
+  await tomorrow.click();
+  await expect(page).toHaveURL(/\/agenda\/confirm\?date=\d{4}-\d{2}-\d{2}$/);
+  await expect(tomorrow).toHaveAttribute("aria-current", "date");
+  expect((await look(tomorrow)).weight).toBeGreaterThanOrEqual(600);
 });
 
 test("'Today' opens the list of today and is marked there", async ({ page }) => {

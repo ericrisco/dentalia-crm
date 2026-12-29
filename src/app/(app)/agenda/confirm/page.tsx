@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/layout";
 import { formatters } from "@/i18n/format";
 import { addDays, isDay, today } from "@/lib/time";
+import { cn } from "@/lib/utils";
 import { requirePage } from "@/server/auth/current";
 import { can } from "@/server/context";
 import { visitsToConfirm } from "@/server/modules/agenda";
@@ -78,7 +79,12 @@ export default async function ConfirmPage({ searchParams }: PageProps<"/agenda/c
               {t("today")}
             </Link>
           </Button>
-          <Button asChild>
+          <Button
+            asChild
+            className={cn(
+              day === tomorrow && "border-primary bg-primary font-semibold text-white hover:bg-primary-hover",
+            )}
+          >
             <Link href={link(tomorrow)} aria-current={day === tomorrow ? "date" : undefined}>
               {t("tomorrow")}
             </Link>
