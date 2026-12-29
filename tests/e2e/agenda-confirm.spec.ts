@@ -100,7 +100,9 @@ test("the Tomorrow button looks chosen only on tomorrow", async ({ page }) => {
   await page.getByRole("link", { name: "Next day" }).click();
   await expect(page).not.toHaveURL(url);
   await expect(tomorrow).not.toHaveAttribute("aria-current");
-  expect(await look(tomorrow)).toEqual(await look(show));
+  // The link is reused and Button has transition-colors: wait for the colour to settle.
+  const showLook = await look(show);
+  await expect.poll(() => look(tomorrow)).toEqual(showLook);
 
   await tomorrow.click();
   await expect(page).toHaveURL(/\/agenda\/confirm\?date=\d{4}-\d{2}-\d{2}$/);
