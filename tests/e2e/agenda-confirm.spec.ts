@@ -81,6 +81,29 @@ test("reception confirms tomorrow's visits from Today", async ({ page }) => {
   await expect(page).toHaveURL(`/agenda/confirm?date=${tomorrow}`);
 });
 
+test("'Today' opens the list of today and is marked there", async ({ page }) => {
+  const { day: tomorrow } = await todayLine(page);
+  // The main navigation has its own "Today" link.
+  const todayLink = page.getByRole("main").getByRole("link", { name: "Today", exact: true });
+  const tomorrowLink = page.getByRole("main").getByRole("link", { name: "Tomorrow", exact: true });
+  await page.goto(`/agenda/confirm?date=${tomorrow}`);
+  await expect(tomorrowLink).toHaveAttribute("aria-current", "date");
+  await expect(todayLink).not.toHaveAttribute("aria-current");
+
+  // Today is the day before tomorrow in the clinic time zone, whatever the browser says.
+  await page.getByRole("link", { name: "Previous day" }).click();
+  await expect(page).not.toHaveURL(`/agenda/confirm?date=${tomorrow}`);
+  await expect(page).toHaveURL(/\/agenda\/confirm\?date=\d{4}-\d{2}-\d{2}$/);
+  const todayUrl = page.url();
+
+  await page.goto(`/agenda/confirm?date=${tomorrow}`);
+  await todayLink.click();
+  await expect(page).toHaveURL(todayUrl);
+  await expect(todayLink).toHaveAttribute("aria-current", "date");
+  await expect(tomorrowLink).not.toHaveAttribute("aria-current");
+  await expect(page.getByRole("heading", { level: 1, name: /Visits to confirm/ })).toBeVisible();
+});
+
 test("the visiting dentist sees only their own visits, without buttons", async ({ browser }) => {
   const page = await pageAs(browser, "tomas");
   const { line, day, count } = await todayLine(page);
@@ -103,6 +126,7 @@ test("the list fits a phone with large buttons", async ({ page }) => {
   const { line } = await todayLine(page);
   await line.click();
   await expect(page.getByRole("heading", { level: 1, name: /Visits to confirm/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Today", exact: true })).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);

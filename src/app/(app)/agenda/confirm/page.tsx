@@ -22,7 +22,8 @@ const params = z.object({ date: z.string().refine(isDay).optional().catch(undefi
 
 export default async function ConfirmPage({ searchParams }: PageProps<"/agenda/confirm">) {
   const ctx = await requirePage("agenda:read");
-  const tomorrow = addDays(today(ctx.clinic.timezone, ctx.now()), 1);
+  const todayDay = today(ctx.clinic.timezone, ctx.now());
+  const tomorrow = addDays(todayDay, 1);
   const day = params.parse(await searchParams).date ?? tomorrow;
   const [t, agenda, nav, channels, format, visits] = await Promise.all([
     getTranslations("agenda.confirmList"),
@@ -70,6 +71,11 @@ export default async function ConfirmPage({ searchParams }: PageProps<"/agenda/c
           <Button asChild variant="ghost" size="icon">
             <Link href={link(addDays(day, -1))} aria-label={agenda("previousDay")}>
               <ChevronLeft aria-hidden />
+            </Link>
+          </Button>
+          <Button asChild variant="secondary">
+            <Link href={link(todayDay)} aria-current={day === todayDay ? "date" : undefined}>
+              {t("today")}
             </Link>
           </Button>
           <Button asChild>
