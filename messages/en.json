@@ -1014,6 +1014,7 @@
       "emptyTitle": "No visits waiting for confirmation on {day}",
       "emptyBody": "Every visit booked for that day is confirmed, or nothing is booked yet.",
       "openAgenda": "Open that day in the agenda",
+      "today": "Today",
       "tomorrow": "Tomorrow",
       "day": "Day",
       "show": "Show",
