@@ -63,6 +63,8 @@ describe("messages", () => {
     expect(keys.length).toBeGreaterThan(8);
     expect(keys.filter((key) => spanish.get(key) === english.get(key))).toEqual([]);
     expect(placeholders(english.get("agenda.confirmList.subtitle")!)).toEqual(["count:plural"]);
+    expect(english.get("agenda.confirmList.today")).toBe("Today");
+    expect(spanish.get("agenda.confirmList.today")).toBe("Hoy");
   });
 
   it("name the Excel CSV format in English in the English text", () => {

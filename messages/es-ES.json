@@ -1014,6 +1014,7 @@
       "emptyTitle": "No hay citas pendientes de confirmar el {day}",
       "emptyBody": "Todas las citas de ese día están confirmadas, o aún no hay ninguna reservada.",
       "openAgenda": "Abrir ese día en la agenda",
+      "today": "Hoy",
       "tomorrow": "Mañana",
       "day": "Día",
       "show": "Ver",
