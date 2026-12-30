@@ -37,9 +37,9 @@ test("Needs action sits above the period and opens the lists where the work is d
 
   await test.step("the numbers do not follow the period", async () => {
     await page.goto("/reports?period=year");
-    expect(await lines.allInnerTexts()).toEqual(texts);
+    await expect(lines).toHaveText(texts, { useInnerText: true });
     await page.goto("/reports?from=2026-01-01&to=2026-01-31");
-    expect(await lines.allInnerTexts()).toEqual(texts);
+    await expect(lines).toHaveText(texts, { useInnerText: true });
   });
 
   await test.step("each number is the number of rows of its list", async () => {
