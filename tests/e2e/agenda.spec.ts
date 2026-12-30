@@ -70,8 +70,9 @@ test("after a cancel, reception leaves a call to give a new date", async ({ page
   await page.goto(visit!);
   const main = page.getByRole("main");
   await main.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page).toHaveURL(`${visit}?cancelled=1`);
   await expect(main.getByText("Visit cancelled. Leave a call to give a new date?")).toBeVisible();
+  // The question belongs to the cancel, not to the address: once shown, `cancelled` leaves the URL.
+  await expect(page).toHaveURL(visit!);
   const leave = main.getByRole("button", { name: "Leave a call" });
   await expect(leave).toBeFocused();
   await expect(main.getByRole("button", { name: "No, thanks" })).toBeVisible();
@@ -83,7 +84,14 @@ test("after a cancel, reception leaves a call to give a new date", async ({ page
   await expect(done).toBeFocused();
   await expect(leave).toHaveCount(0);
 
-  await main.getByRole("link", { name: "Open Tasks" }).click();
+  const tasks = await main.getByRole("link", { name: "Open Tasks" }).getAttribute("href");
+
+  // Reloading neither asks again nor says again what was left.
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: new RegExp(surname) })).toBeVisible();
+  await expect(main.getByText(/Leave a call to give a new date|Call left in Tasks/)).toHaveCount(0);
+
+  await page.goto(tasks!);
   await expect(page).toHaveURL(/\/tasks\?/);
   // The demo clinic works in Spanish, so the call is titled in Spanish whatever the reader's language.
   const call = page.getByRole("main").getByRole("listitem").filter({ hasText: surname });
@@ -96,6 +104,54 @@ test("after a cancel, reception leaves a call to give a new date", async ({ page
   await expect(page.getByRole("heading", { level: 1, name: new RegExp(surname) })).toBeVisible();
   await expect(main.getByRole("button", { name: "Leave a call" })).toHaveCount(0);
   await expect(main.getByText(/Leave a call to give a new date|Call left in Tasks/)).toHaveCount(0);
+});
+
+test("the question after a cancel does not come back on reload or Back", async ({ page }) => {
+  const surname = `Once${unique()}`;
+  await page.goto("/patients/new");
+  await page.getByLabel("First name").fill("Nuria");
+  await page.getByLabel("Last names").fill(surname);
+  await page.getByLabel("Phone").fill(`7${Date.now().toString().slice(-8)}`);
+  await page.getByRole("button", { name: "Create record" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Nuria ${surname}` })).toBeVisible();
+  const patientId = page.url().split("/").pop();
+
+  await page.goto(`/agenda/new?patient=${patientId}`);
+  await page.getByText("Next free slots").waitFor();
+  await page.getByRole("group", { name: "Next free slots" }).getByRole("button").last().click();
+  const day = await page.getByLabel("Date").inputValue();
+  await page.getByRole("button", { name: "Book visit" }).click();
+  await expect(page).toHaveURL(`/agenda?date=${day}`);
+  const visit = await page
+    .getByRole("main")
+    .locator('a[href^="/agenda/"]')
+    .filter({ hasText: surname })
+    .first()
+    .getAttribute("href");
+
+  await page.goto(visit!);
+  const main = page.getByRole("main");
+  const question = main.getByText("Visit cancelled. Leave a call to give a new date?");
+  await main.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(question).toBeVisible();
+  await expect(page).toHaveURL(visit!);
+  await main.getByRole("button", { name: "No, thanks" }).click();
+  await expect(question).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: new RegExp(surname) })).toBeVisible();
+  await expect(main.getByText(/Leave a call to give a new date|Call left in Tasks/)).toHaveCount(0);
+
+  await page.goto("/agenda");
+  await page.goBack();
+  await expect(page).toHaveURL(visit!);
+  await expect(page.getByRole("heading", { level: 1, name: new RegExp(surname) })).toBeVisible();
+  await expect(main.getByText(/Leave a call to give a new date|Call left in Tasks/)).toHaveCount(0);
+
+  // Only `cancelled` leaves the address; other params stay.
+  await page.goto(`${visit}?x=1&cancelled=1`);
+  await expect(question).toBeVisible();
+  await expect(page).toHaveURL(`${visit}?x=1`);
 });
 
 test("the offer after a cancel fits a phone with large buttons", async ({ page }) => {

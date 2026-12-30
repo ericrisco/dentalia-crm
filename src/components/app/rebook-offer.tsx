@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { rebookCallAction } from "@/app/(app)/agenda/actions";
@@ -16,6 +16,9 @@ import { useToast } from "@/components/ui/toast";
  *
  * On the visit page it turns into what was left. In a list, `onClose` takes it away after either answer and a
  * toast says what was left; the list then decides where focus goes.
+ *
+ * On the page it shows only when the cancel redirect asked for it with `?cancelled=1`, read once at mount, and takes
+ * that param out of the address (history.replaceState, not router.replace), so reload and Back do not ask again.
  */
 export function RebookOffer({
   id,
@@ -37,6 +40,8 @@ export function RebookOffer({
   const toast = useToast();
   const errorText = useErrorText();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const [flagged] = useState(() => searchParams.get("cancelled") === "1");
   const [left, setLeft] = useState(call);
   const [closed, setClosed] = useState(false);
   const [pending, start] = useTransition();
@@ -46,6 +51,13 @@ export function RebookOffer({
   useEffect(() => {
     (left ? done : leave).current?.focus();
   }, [left]);
+  useEffect(() => {
+    if (onClose) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("cancelled")) return;
+    url.searchParams.delete("cancelled");
+    window.history.replaceState(window.history.state, "", url);
+  }, [onClose]);
 
   const date = (day: string) =>
     format.dateTime(new Date(`${day}T00:00:00Z`), {
@@ -78,7 +90,7 @@ export function RebookOffer({
     });
   };
 
-  if (closed) return null;
+  if (closed || (!onClose && !flagged)) return null;
   if (left)
     return (
       <Notice tone="positive">
