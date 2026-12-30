@@ -24,9 +24,10 @@ export function TaskList({
   const t = useTranslations("tasks");
   const channels = useTranslations("enums.channel");
   const roles = useTranslations("enums.role");
+  const dayParts = useTranslations("enums.dayPart");
   return (
     <ul className="divide-y divide-rule">
-      {rows.map(({ task, assignee, patient, lead, plan }) => {
+      {rows.map(({ task, assignee, patient, lead, plan, preferredDayPart }) => {
         const who = patient
           ? { href: `/patients/${task.patientId}`, name: fullName(patient), phone: patient.phone }
           : lead
@@ -47,6 +48,7 @@ export function TaskList({
                   {[
                     task.channel ? channels(task.channel) : null,
                     task.cadenceTrigger ? t("fromCadence") : null,
+                    preferredDayPart ? dayParts(preferredDayPart) : null,
                     task.detail,
                     task.outcome,
                   ]

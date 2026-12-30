@@ -9,12 +9,15 @@ import { Button } from "@/components/ui/button";
 import { useErrorText } from "@/components/ui/form";
 import { Notice } from "@/components/ui/layout";
 import { useToast } from "@/components/ui/toast";
+import { DAY_PARTS, type DayPart } from "@/lib/domain";
+import { cn } from "@/lib/utils";
 
 /**
- * Asks, right after a cancel, whether to leave reception a call to give the person a new date. Focus starts on
- * "Leave a call", so a keyboard or screen reader lands on the question.
+ * Asks, right after a cancel, whether to leave reception a call to give the person a new date, and which part of the
+ * day suits them ("Any" unless someone chooses). Focus starts on "Leave a call", so a keyboard or screen reader lands
+ * on the question.
  *
- * On the visit page it turns into what was left. In a list, `onClose` takes it away after either answer and a
+ * On the visit page it turns into what was left, and the page refreshes to show the part of the day. In a list, `onClose` takes it away after either answer and a
  * toast says what was left; the list then decides where focus goes.
  */
 export function RebookOffer({
@@ -33,12 +36,14 @@ export function RebookOffer({
   onClose?: () => void;
 }) {
   const t = useTranslations("agenda.rebookCall");
+  const dayParts = useTranslations("enums.dayPart");
   const format = useFormatter();
   const toast = useToast();
   const errorText = useErrorText();
   const router = useRouter();
   const [left, setLeft] = useState(call);
   const [closed, setClosed] = useState(false);
+  const [dayPart, setDayPart] = useState<DayPart>("any");
   const [pending, start] = useTransition();
   const questionId = useId();
   const leave = useRef<HTMLButtonElement>(null);
@@ -62,13 +67,16 @@ export function RebookOffer({
   const leaveCall = () => {
     if (pending) return;
     start(async () => {
-      const result = await rebookCallAction(id);
+      const result = await rebookCallAction(id, dayPart);
       if (result.status === "ok") {
         const { dueOn } = result.data as { dueOn: string };
         if (onClose) {
           toast(t("left", { date: date(dueOn) }));
           onClose();
-        } else setLeft(dueOn);
+        } else {
+          setLeft(dueOn);
+          router.refresh();
+        }
         return;
       }
       // Someone changed the visit or the person meanwhile: nothing was left.
@@ -92,10 +100,36 @@ export function RebookOffer({
     );
   return (
     <Notice tone="neutral">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <p id={questionId} className="font-medium">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+        <p id={questionId} className="font-medium sm:basis-full">
           {question}
         </p>
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">{t("dayPart")}</legend>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {DAY_PARTS.map((part) => (
+              <label
+                key={part}
+                className={cn(
+                  "relative flex h-11 cursor-pointer items-center rounded-control border px-3.5 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+                  dayPart === part
+                    ? "border-primary bg-primary text-white"
+                    : "border-control bg-surface hover:bg-active",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`day-part-${id}`}
+                  value={part}
+                  checked={dayPart === part}
+                  onChange={() => setDayPart(part)}
+                  className="absolute inset-0 cursor-pointer opacity-0"
+                />
+                {dayParts(part)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button
             ref={leave}

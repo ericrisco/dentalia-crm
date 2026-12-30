@@ -752,6 +752,8 @@ export const appointments = pgTable(
     bookedAt: instant("booked_at").notNull().defaultNow(),
     /** Logistics only ("asks for a morning slot"). Clinical detail belongs in a clinical note. */
     note: text("note"),
+    /** Part of the day that suits a person whose visit was cancelled, chosen when the call to rebook is left. */
+    preferredDayPart: text("preferred_day_part", { enum: d.DAY_PARTS }),
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -768,6 +770,10 @@ export const appointments = pgTable(
     index("appointments_patient_idx").on(t.patientId, t.startsAt),
     check("appointments_subject_ck", sql`num_nonnulls(${t.patientId}, ${t.leadId}) >= 1`),
     check("appointments_range_ck", sql`${t.endsAt} > ${t.startsAt}`),
+    check(
+      "appointments_day_part_ck",
+      sql`${t.preferredDayPart} is null or (${t.preferredDayPart} in ('morning', 'afternoon', 'any') and ${t.status} in ('cancelled', 'late_cancelled'))`,
+    ),
   ],
 );
 

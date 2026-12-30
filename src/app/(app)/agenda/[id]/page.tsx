@@ -29,12 +29,13 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/ag
   const item = await orNotFound(getAppointment(ctx, id));
   const { appointment, patient, lead, professional, chair, procedure } = item;
   const { timezone } = ctx.clinic;
-  const [t, nav, c, types, statuses, format] = await Promise.all([
+  const [t, nav, c, types, statuses, dayParts, format] = await Promise.all([
     getTranslations("agenda"),
     getTranslations("nav"),
     getTranslations("common"),
     getTranslations("enums.appointmentType"),
     getTranslations("enums.appointmentStatus"),
+    getTranslations("enums.dayPart"),
     formatters(ctx),
   ]);
   const day = dayOf(appointment.startsAt, timezone);
@@ -99,6 +100,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/ag
       </Link>,
     ]);
   if (patient && patient.noShowCount > 0) facts.push([t("missed"), patient.noShowCount]);
+  if (appointment.preferredDayPart) facts.push([t("dayPart"), dayParts(appointment.preferredDayPart)]);
   if (appointment.note) facts.push([c("note"), appointment.note]);
   return (
     <>

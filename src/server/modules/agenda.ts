@@ -4,6 +4,7 @@ import {
   APPOINTMENT_STATUSES,
   APPOINTMENT_TYPES,
   type AppointmentStatus,
+  DAY_PARTS,
   FIRST_VISIT_TYPES,
 } from "@/lib/domain";
 import {
@@ -427,12 +428,14 @@ export async function rebookCall(ctx: Ctx, appointmentId: string) {
 }
 
 /**
- * Leaves reception a phone call for tomorrow to give a cancelled visit a new date. Asking twice returns the first
- * call: the lock on the visit makes two requests wait for each other.
+ * Leaves reception a phone call for tomorrow to give a cancelled visit a new date, and keeps on the visit the part
+ * of the day that suits the person. Asking twice returns the first call and keeps the first choice: the lock on the
+ * visit makes two requests wait for each other.
  */
-export async function leaveRebookCall(ctx: Ctx, appointmentId: string) {
+export async function leaveRebookCall(ctx: Ctx, appointmentId: string, dayPart: unknown = "any") {
   authorize(ctx, "tasks:write");
   authorize(ctx, "agenda:write");
+  const preferredDayPart = z.enum(DAY_PARTS).parse(dayPart);
   return write(ctx, async (w) => {
     const appointment = await lockAppointment(w, appointmentId);
     if (!CANCELLED.includes(appointment.status)) throw new AppError("status_not_allowed");
@@ -458,12 +461,13 @@ export async function leaveRebookCall(ctx: Ctx, appointmentId: string) {
       })
       .returning();
     if (!task) throw new AppError("conflict");
+    await w.db.update(t.appointments).set({ preferredDayPart }).where(eq(t.appointments.id, appointment.id));
     w.audit({
       action: "task.created",
       entity: "task",
       entityId: task.id,
       patientId: task.patientId,
-      changes: { title: task.title, dueOn: task.dueOn },
+      changes: { title: task.title, dueOn: task.dueOn, dayPart: preferredDayPart },
     });
     return { task, created: true };
   });
