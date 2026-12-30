@@ -152,6 +152,7 @@ export function ConfirmList({
                   {button(row, index, "cancelled")}
                   <CancelReasonSelect
                     aria-label={t("reasonLabel", { name: row.name })}
+                    empty={t("reasonEmpty")}
                     value={reasons[row.id] ?? ""}
                     onChange={(reason) => setReasons((all) => ({ ...all, [row.id]: reason }))}
                     className="min-w-0 flex-1 md:flex-none"

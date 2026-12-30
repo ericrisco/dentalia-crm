@@ -64,6 +64,7 @@ describe("messages", () => {
       "agenda.cancelReasonLabel",
       "agenda.cancelReason",
       "agenda.confirmList.reasonLabel",
+      "agenda.confirmList.reasonEmpty",
     ];
     expect(keys.filter((key) => !english.get(key) || spanish.get(key) === english.get(key))).toEqual([]);
   });

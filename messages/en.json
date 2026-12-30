@@ -1035,7 +1035,8 @@
       "cancelled": "Visit cancelled",
       "confirmLabel": "Confirm the visit of {name}",
       "cancelLabel": "Cancel the visit of {name}",
-      "reasonLabel": "Reason for cancelling the visit of {name} (optional)"
+      "reasonLabel": "Reason for cancelling the visit of {name} (optional)",
+      "reasonEmpty": "Reason (optional)"
     },
     "rebookCall": {
       "offer": "Visit cancelled. Leave a call to give a new date?",

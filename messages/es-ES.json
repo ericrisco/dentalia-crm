@@ -1035,7 +1035,8 @@
       "cancelled": "Cita cancelada",
       "confirmLabel": "Confirmar la cita de {name}",
       "cancelLabel": "Cancelar la cita de {name}",
-      "reasonLabel": "Motivo para cancelar la cita de {name} (opcional)"
+      "reasonLabel": "Motivo para cancelar la cita de {name} (opcional)",
+      "reasonEmpty": "Motivo (opcional)"
     },
     "rebookCall": {
       "offer": "Cita cancelada. ¿Dejar una llamada para dar otra cita?",

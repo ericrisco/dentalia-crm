@@ -264,6 +264,7 @@ test("a cancel on the list can say why, on a phone too", async ({ page }) => {
   await expect(
     row.getByRole("combobox", { name: `Reason for cancelling the visit of ${name} (optional)` }),
   ).toHaveValue("");
+  await expect(reason.locator("option:checked")).toHaveText("Reason (optional)");
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);

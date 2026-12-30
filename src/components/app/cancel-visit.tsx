@@ -7,13 +7,17 @@ import { CANCEL_REASONS } from "@/lib/domain";
 import { type FormState } from "@/lib/form-state";
 import { cn } from "@/lib/utils";
 
-/** Why a visit is cancelled, chosen before the press. It starts empty: no reason is today's one press. */
+/**
+ * Why a visit is cancelled, chosen before the press. It starts empty: no reason is today's one press. Where no
+ * label sits beside it, `empty` names the empty choice so the closed select says what it is for.
+ */
 export function CancelReasonSelect({
   value,
   onChange,
+  empty,
   className,
   ...props
-}: { value: string; onChange: (value: string) => void } & Omit<
+}: { value: string; onChange: (value: string) => void; empty?: string } & Omit<
   ComponentProps<"select">,
   "value" | "onChange" | "name"
 >) {
@@ -26,7 +30,7 @@ export function CancelReasonSelect({
       className={cn("control w-auto pr-8", className)}
       {...props}
     >
-      <option value="" />
+      <option value="">{empty}</option>
       {CANCEL_REASONS.map((reason) => (
         <option key={reason} value={reason}>
           {reasons(reason)}
