@@ -1,5 +1,4 @@
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
-import { createTranslator } from "next-intl";
 import { z } from "zod";
 import {
   APPOINTMENT_STATUSES,
@@ -441,13 +440,14 @@ export async function leaveRebookCall(ctx: Ctx, appointmentId: string) {
     if (existing) return { task: existing, created: false };
     if (await hasLiveVisit(w, appointment)) throw new AppError("has_live_visit");
     // The title is in the language of the clinic, whoever leaves the call, like cadence titles.
-    const locale = w.clinic.defaultLocale;
-    const translate = createTranslator({ locale, messages: await loadMessages(locale), namespace: "tasks" });
+    // Read the message directly: importing next-intl here breaks the seed, which runs
+    // this module under the react-server condition (no useContext in that React build).
+    const { tasks: messages } = await loadMessages(w.clinic.defaultLocale);
     const [task] = await w.db
       .insert(t.tasks)
       .values({
         clinicId: w.clinic.id,
-        title: translate("rebookCallTitle"),
+        title: messages.rebookCallTitle,
         channel: "phone",
         dueOn: addDays(today(w.clinic.timezone, w.now()), 1),
         assigneeRole: "receptionist",
