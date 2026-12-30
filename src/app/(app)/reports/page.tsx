@@ -12,6 +12,7 @@ import { today } from "@/lib/time";
 import { cn, query } from "@/lib/utils";
 import { requirePage } from "@/server/auth/current";
 import { can } from "@/server/context";
+import { quotesWaitingCount } from "@/server/modules/boards";
 import {
   acceptanceByBand,
   acceptanceByMonth,
@@ -26,6 +27,8 @@ import {
   previousPeriod,
   recallCompliance,
 } from "@/server/modules/kpis";
+import { waitingLeads } from "@/server/modules/leads";
+import { recallCounts } from "@/server/modules/recall";
 import { SpendDialog } from "./spend-dialog";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -53,6 +56,9 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
     presenters,
     lost,
     pipeline,
+    quotesWaiting,
+    leadsWaiting,
+    recallsDue,
   ] = await Promise.all([
     getTranslations("reports"),
     getTranslations("nav"),
@@ -68,7 +74,41 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
     byPerson(ctx, period, "presenter"),
     lostReasons(ctx, period),
     pipelineValue(ctx),
+    // The Needs action block shows what is open today, whatever the period below.
+    can(ctx, "plans:read") && can(ctx, "money:read") ? quotesWaitingCount(ctx) : null,
+    can(ctx, "leads:read") ? waitingLeads(ctx, 0) : null,
+    can(ctx, "recall:read") ? recallCounts(ctx) : null,
   ]);
+  const minutesLimit = ctx.clinic.leadSlaMinutes;
+  const needs = [
+    quotesWaiting === null
+      ? null
+      : {
+          key: "quotes",
+          count: quotesWaiting,
+          href: "/pipeline?board=plans&waiting=1",
+          text: t("needsAction.quotes", { count: quotesWaiting }),
+          none: t("needsAction.quotesNone"),
+        },
+    leadsWaiting === null
+      ? null
+      : {
+          key: "leads",
+          count: leadsWaiting.late,
+          href: "/leads?late=1",
+          text: t("needsAction.leads", { count: leadsWaiting.late, minutes: minutesLimit }),
+          none: t("needsAction.leadsNone", { minutes: minutesLimit }),
+        },
+    recallsDue === null
+      ? null
+      : {
+          key: "recalls",
+          count: recallsDue.overdue,
+          href: "/recall?view=overdue",
+          text: t("needsAction.recalls", { count: recallsDue.overdue }),
+          none: t("needsAction.recallsNone"),
+        },
+  ].filter((line) => line !== null);
   const minutes = (value: number | null) =>
     value === null
       ? "–"
@@ -162,6 +202,24 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           </a>
         </Button>
       </PageHeader>
+      {needs.length > 0 ? (
+        <Panel title={t("needsAction.title")} className="mb-5">
+          <ul className="space-y-2">
+            {needs.map((line) => (
+              <li key={line.key}>
+                {line.count > 0 ? (
+                  <Link href={line.href} className="flex items-baseline gap-3 hover:underline">
+                    <span className="text-2xl font-semibold tabular-nums">{format.number(line.count)}</span>
+                    <span>{line.text}</span>
+                  </Link>
+                ) : (
+                  <p className="text-muted">{line.none}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
       <div className="mb-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <nav
           aria-label={t("period")}
