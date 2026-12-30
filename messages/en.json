@@ -946,6 +946,8 @@
     "emptyBody": "Cards appear when a dentist starts a treatment plan or a lead arrives.",
     "noMatch": "No card matches these filters",
     "noMatchBody": "Remove a filter to see more.",
+    "waiting": "Waiting for an answer",
+    "waitingOver7": "More than 7 days",
     "leadHint": {
       "new": "Nobody has answered yet",
       "contacted": "Answered, no visit yet",
@@ -1059,6 +1061,15 @@
     "lapsedNoneBody": "Patients appear here a year after their last visit if nothing is booked."
   },
   "reports": {
+    "needsAction": {
+      "title": "Needs action",
+      "quotes": "{count, plural, one {quote with no answer for more than 7 days} other {quotes with no answer for more than 7 days}}",
+      "quotesNone": "No quotes waiting more than 7 days, nothing to do",
+      "leads": "{count, plural, one {lead with no first answer after {minutes} min} other {leads with no first answer after {minutes} min}}",
+      "leadsNone": "No leads waiting more than {minutes} min, nothing to do",
+      "recalls": "{count, plural, one {overdue recall} other {overdue recalls}}",
+      "recallsNone": "No overdue recalls, nothing to do"
+    },
     "subtitle": "{from} to {to}. {money} in quotes waiting for an answer today.",
     "export": "Export CSV",
     "period": "Period",

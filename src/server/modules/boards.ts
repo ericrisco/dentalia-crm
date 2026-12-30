@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, or, type SQL, sql, sum } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lt, or, type SQL, sql, sum } from "drizzle-orm";
 import { z } from "zod";
 import {
   LEAD_SOURCES,
@@ -19,12 +19,15 @@ import { ownPlan } from "./scope";
 export const COLUMN_LIMIT = 30;
 /** Closed columns show the last month only, otherwise they would grow for ever. */
 const CLOSED_WINDOW_MS = 30 * 86_400_000;
+/** A quote waits for an answer too long once it was presented more than this many days ago. */
+export const QUOTE_WAIT_DAYS = 7;
 
 export const boardFilters = z.object({
   owner: z.uuid().optional().catch(undefined),
   dentist: z.uuid().optional().catch(undefined),
   source: z.enum(LEAD_SOURCES).optional().catch(undefined),
   band: z.enum(VALUE_BANDS).optional().catch(undefined),
+  waiting: z.literal("1").optional().catch(undefined),
 });
 export type BoardFilters = z.infer<typeof boardFilters>;
 
@@ -74,11 +77,10 @@ function bandCondition(band: ValueBand | undefined): SQL | undefined {
   );
 }
 
-export async function planBoard(ctx: Ctx, filters: BoardFilters) {
-  authorize(ctx, "plans:read");
-  authorize(ctx, "money:read");
+/** The plans a board filter keeps. The board and the count of waiting quotes share it, so they agree. */
+function planWhere(ctx: Ctx, filters: BoardFilters) {
   const recent = gte(t.treatmentPlans.stageChangedAt, new Date(ctx.now().getTime() - CLOSED_WINDOW_MS));
-  const where = and(
+  return and(
     eq(t.treatmentPlans.clinicId, ctx.clinic.id),
     ownPlan(ctx),
     filters.owner ? eq(t.treatmentPlans.presenterId, filters.owner) : undefined,
@@ -87,8 +89,20 @@ export async function planBoard(ctx: Ctx, filters: BoardFilters) {
       ? sql`exists (select 1 from patients p where p.id = ${t.treatmentPlans.patientId} and p.source = ${filters.source})`
       : undefined,
     bandCondition(filters.band),
+    filters.waiting
+      ? and(
+          inArray(t.treatmentPlans.stage, ["presented", "negotiation"]),
+          lt(t.treatmentPlans.presentedAt, new Date(ctx.now().getTime() - QUOTE_WAIT_DAYS * 86_400_000)),
+        )
+      : undefined,
     or(sql`${t.treatmentPlans.stage} not in ('finished', 'rejected', 'expired')`, recent),
   );
+}
+
+export async function planBoard(ctx: Ctx, filters: BoardFilters) {
+  authorize(ctx, "plans:read");
+  authorize(ctx, "money:read");
+  const where = planWhere(ctx, filters);
   const ranked = ctx.db
     .select({
       id: t.treatmentPlans.id,
@@ -136,6 +150,17 @@ export async function planBoard(ctx: Ctx, filters: BoardFilters) {
   });
 }
 export type PlanColumn = Awaited<ReturnType<typeof planBoard>>[number];
+
+/** Quotes presented more than QUOTE_WAIT_DAYS ago with no answer yet: the rows of the board filtered by `waiting`. */
+export async function quotesWaitingCount(ctx: Ctx) {
+  authorize(ctx, "plans:read");
+  authorize(ctx, "money:read");
+  const [row] = await ctx.db
+    .select({ n: count() })
+    .from(t.treatmentPlans)
+    .where(planWhere(ctx, { waiting: "1" }));
+  return row?.n ?? 0;
+}
 
 /** Presented quotes whose follow-up is due or was never set, the most valuable first. */
 export async function quotesToFollowUp(ctx: Ctx, day: string, limit = 6) {

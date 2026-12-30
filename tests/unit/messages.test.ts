@@ -86,6 +86,21 @@ describe("messages", () => {
     expect(placeholders(english.get("agenda.rebookCall.left")!)).toEqual(["date:argument"]);
   });
 
+  it("give the Needs action block and the waiting filter real Spanish and plural counts", () => {
+    const lines = ["quotes", "leads", "recalls"].map((line) => `reports.needsAction.${line}`);
+    const keys = [
+      "reports.needsAction.title",
+      ...lines,
+      ...lines.map((key) => `${key}None`),
+      "pipeline.waiting",
+      "pipeline.waitingOver7",
+    ];
+    expect(keys.filter((key) => !english.has(key) || !spanish.has(key))).toEqual([]);
+    expect(keys.filter((key) => spanish.get(key) === english.get(key))).toEqual([]);
+    for (const key of lines) expect(placeholders(english.get(key)!)).toContain("count:plural");
+    expect(placeholders(english.get("reports.needsAction.leads")!)).toContain("minutes:argument");
+  });
+
   it("name the Excel CSV format in English in the English text", () => {
     const text = english.get("errors.csv_encoding");
     expect(text).toContain("“CSV UTF-8 (Comma delimited)”");
