@@ -323,6 +323,11 @@
       "late_cancelled": "Cancelled late",
       "no_show": "Did not come"
     },
+    "dayPart": {
+      "morning": "Morning",
+      "afternoon": "Afternoon",
+      "any": "Any"
+    },
     "recallType": {
       "hygiene": "Hygiene",
       "perio_maintenance": "Gum maintenance",
@@ -998,6 +1003,7 @@
     "plan": "Treatment plan",
     "openPlan": "Open plan",
     "missed": "Missed visits before",
+    "dayPart": "Part of the day that suits",
     "move": "Move the visit",
     "moveHint": "It goes back to “booked” until the patient confirms.",
     "moveAction": "Move visit",
@@ -1034,7 +1040,8 @@
       "leave": "Leave a call",
       "dismiss": "No, thanks",
       "left": "Call left in Tasks for {date}",
-      "leftLink": "Open Tasks"
+      "leftLink": "Open Tasks",
+      "dayPart": "Part of the day that suits"
     }
   },
   "recall": {

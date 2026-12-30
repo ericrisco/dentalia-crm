@@ -323,6 +323,11 @@
       "late_cancelled": "Cancelada tarde",
       "no_show": "No acudió"
     },
+    "dayPart": {
+      "morning": "Mañana",
+      "afternoon": "Tarde",
+      "any": "Cualquiera"
+    },
     "recallType": {
       "hygiene": "Higiene",
       "perio_maintenance": "Mantenimiento periodontal",
@@ -998,6 +1003,7 @@
     "plan": "Plan de tratamiento",
     "openPlan": "Abrir plan",
     "missed": "Faltas anteriores",
+    "dayPart": "Parte del día que le va bien",
     "move": "Cambiar la cita",
     "moveHint": "Vuelve a «reservada» hasta que el paciente confirme.",
     "moveAction": "Cambiar cita",
@@ -1034,7 +1040,8 @@
       "leave": "Dejar una llamada",
       "dismiss": "No, gracias",
       "left": "Llamada dejada en Tareas para el {date}",
-      "leftLink": "Abrir Tareas"
+      "leftLink": "Abrir Tareas",
+      "dayPart": "Parte del día que le va bien"
     }
   },
   "recall": {
