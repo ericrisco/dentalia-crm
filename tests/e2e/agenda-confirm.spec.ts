@@ -251,3 +251,32 @@ test("a cancel on the list does not offer a call to someone booked again", async
   await expect(page.getByRole("main").getByRole("button", { name: "Leave a call" })).toHaveCount(0);
   await expect(page.locator("body")).not.toBeFocused();
 });
+
+test("a cancel on the list can say why, on a phone too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { day: tomorrow } = await todayLine(page);
+  const name = await patientWithVisits(page, "Xoan", [tomorrow]);
+  await page.goto(`/agenda/confirm?date=${tomorrow}`);
+  const row = rows(page).filter({ hasText: name });
+  const patient = (await row.getByRole("link", { name }).getAttribute("href"))!;
+  const reason = row.locator('select[name="reason"]');
+  await expect(reason).toHaveCount(1);
+  await expect(
+    row.getByRole("combobox", { name: `Reason for cancelling the visit of ${name} (optional)` }),
+  ).toHaveValue("");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+  expect((await reason.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  await reason.selectOption({ label: "Work" });
+  await row.getByRole("button", { name: `Cancel the visit of ${name}` }).click();
+  await expect(page.getByText("Visit cancelled", { exact: true })).toBeVisible();
+  await expect(rows(page).filter({ hasText: name })).toHaveCount(0);
+  await expect(
+    page.getByRole("main").getByText(`Visit of ${name} cancelled. Leave a call to give a new date?`),
+  ).toBeVisible();
+
+  await page.goto(patient);
+  await expect(page.getByRole("main").getByText(/: cancelled \(work\)$/)).toHaveCount(1);
+});

@@ -323,6 +323,14 @@
       "late_cancelled": "Cancelada tarde",
       "no_show": "No acudió"
     },
+    "cancelReason": {
+      "patient_request": "Lo pidió el paciente",
+      "clinic": "La clínica",
+      "illness": "Enfermedad",
+      "work": "Trabajo",
+      "price": "Precio",
+      "other": "Otro"
+    },
     "recallType": {
       "hygiene": "Higiene",
       "perio_maintenance": "Mantenimiento periodontal",
@@ -993,6 +1001,8 @@
     "bookAction": "Reservar cita",
     "details": "Datos",
     "bookedOn": "Reservada el",
+    "cancelReason": "Motivo de la cancelación",
+    "cancelReasonLabel": "Motivo (opcional)",
     "plan": "Plan de tratamiento",
     "openPlan": "Abrir plan",
     "missed": "Faltas anteriores",
@@ -1024,7 +1034,8 @@
       "confirmed": "Cita confirmada",
       "cancelled": "Cita cancelada",
       "confirmLabel": "Confirmar la cita de {name}",
-      "cancelLabel": "Cancelar la cita de {name}"
+      "cancelLabel": "Cancelar la cita de {name}",
+      "reasonLabel": "Motivo para cancelar la cita de {name} (opcional)"
     },
     "rebookCall": {
       "offer": "Cita cancelada. ¿Dejar una llamada para dar otra cita?",

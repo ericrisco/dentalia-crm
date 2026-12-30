@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { CancelReasonSelect } from "@/components/app/cancel-visit";
 import { RebookOffer } from "@/components/app/rebook-offer";
 import { ActionButton } from "@/components/ui/form";
 import { Panel } from "@/components/ui/layout";
@@ -48,6 +49,9 @@ export function ConfirmList({
   const pressed = useRef<{ id: string; index: number } | null>(null);
   const rebook = useTranslations("agenda.rebookCall");
   const [offer, setOffer] = useState<{ id: string; name: string; index: number } | null>(null);
+  // The reason chosen for each row, sent along with its Cancel. The select comes after the button, so the keyboard
+  // still goes from Confirm straight to Cancel.
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const focusRow = (index: number) => {
     const next = list.current?.children[index]?.querySelector<HTMLElement>("a[href], button:enabled");
     (next ?? document.getElementById(titleId))?.focus();
@@ -93,7 +97,7 @@ export function ConfirmList({
         }
         return result;
       }}
-      hidden={{ status }}
+      hidden={status === "cancelled" ? { status, reason: reasons[row.id] ?? "" } : { status }}
       success={t(status)}
       variant={status === "confirmed" ? "primary" : "ghost"}
       className="flex-1 md:flex-none"
@@ -143,9 +147,15 @@ export function ConfirmList({
                 <span className="block truncate">{row.room}</span>
               </div>
               {canWrite ? (
-                <div className="flex gap-2 md:justify-end">
+                <div className="flex flex-wrap gap-2 md:justify-end">
                   {button(row, index, "confirmed")}
                   {button(row, index, "cancelled")}
+                  <CancelReasonSelect
+                    aria-label={t("reasonLabel", { name: row.name })}
+                    value={reasons[row.id] ?? ""}
+                    onChange={(reason) => setReasons((all) => ({ ...all, [row.id]: reason }))}
+                    className="min-w-0 flex-1 md:flex-none"
+                  />
                 </div>
               ) : null}
             </li>

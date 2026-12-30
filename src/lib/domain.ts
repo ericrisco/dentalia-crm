@@ -159,6 +159,10 @@ export const APPOINTMENT_STATUSES = [
 ] as const;
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 
+/** Why a visit was cancelled. Optional, chosen at the cancel; the database check lists the same values. */
+export const CANCEL_REASONS = ["patient_request", "clinic", "illness", "work", "price", "other"] as const;
+export type CancelReason = (typeof CANCEL_REASONS)[number];
+
 export const TASK_STATUSES = ["open", "done", "cancelled"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 

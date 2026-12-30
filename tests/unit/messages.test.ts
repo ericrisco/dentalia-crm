@@ -1,7 +1,7 @@
 import { type MessageFormatElement, parse, TYPE } from "@formatjs/icu-messageformat-parser";
 import { globSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { PLAN_LOST_REASONS } from "@/lib/domain";
+import { CANCEL_REASONS, PLAN_LOST_REASONS } from "@/lib/domain";
 import en from "@messages/en.json";
 import es from "@messages/es-ES.json";
 
@@ -56,6 +56,16 @@ describe("messages", () => {
       return spanish.get(key) === undefined || spanish.get(key) === english.get(key);
     });
     expect(untranslated).toEqual([]);
+  });
+
+  it("give every reason a visit is cancelled its own Spanish text, and the select its label", () => {
+    const keys = [
+      ...CANCEL_REASONS.map((code) => `enums.cancelReason.${code}`),
+      "agenda.cancelReasonLabel",
+      "agenda.cancelReason",
+      "agenda.confirmList.reasonLabel",
+    ];
+    expect(keys.filter((key) => !english.get(key) || spanish.get(key) === english.get(key))).toEqual([]);
   });
 
   it("give the list of visits to confirm real Spanish and plural counts", () => {

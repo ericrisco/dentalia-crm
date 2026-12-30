@@ -50,6 +50,13 @@
       "when": 1798453189624,
       "tag": "0006_payment_cancel",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798671702057,
+      "tag": "0007_cancel_reason",
+      "breakpoints": true
     }
   ]
 }

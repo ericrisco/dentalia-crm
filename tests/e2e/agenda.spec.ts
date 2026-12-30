@@ -142,3 +142,63 @@ test("the offer after a cancel fits a phone with large buttons", async ({ page }
   await page.goto("/tasks?owner=all&due=week");
   await expect(page.getByRole("main").getByRole("listitem").filter({ hasText: surname })).toHaveCount(0);
 });
+
+test("a cancel can say why, and the visit and the history show it", async ({ page }) => {
+  const surname = `Reason${unique()}`;
+  await page.goto("/patients/new");
+  await page.getByLabel("First name").fill("Uxia");
+  await page.getByLabel("Last names").fill(surname);
+  await page.getByLabel("Phone").fill(`7${Date.now().toString().slice(-8)}`);
+  await page.getByRole("button", { name: "Create record" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Uxia ${surname}` })).toBeVisible();
+  const patient = new URL(page.url()).pathname;
+  const book = async () => {
+    await page.goto(`/agenda/new?patient=${patient.split("/").pop()}`);
+    await page.getByText("Next free slots").waitFor();
+    await page.getByRole("group", { name: "Next free slots" }).getByRole("button").last().click();
+    const day = await page.getByLabel("Date").inputValue();
+    await page.getByRole("button", { name: "Book visit" }).click();
+    await expect(page).toHaveURL(`/agenda?date=${day}`);
+    return (await page
+      .getByRole("main")
+      .locator('a[href^="/agenda/"]')
+      .filter({ hasText: surname })
+      .first()
+      .getAttribute("href"))!;
+  };
+  const main = page.getByRole("main");
+
+  const visit = await book();
+  await page.goto(visit);
+  const reason = main.locator('select[name="reason"]');
+  await expect(reason).toHaveCount(1);
+  await expect(main.getByLabel("Reason (optional)")).toHaveValue("");
+  expect(await reason.locator("option").allInnerTexts()).toEqual([
+    "",
+    "The patient asked",
+    "The clinic",
+    "Illness",
+    "Work",
+    "Price",
+    "Other",
+  ]);
+  await reason.selectOption({ label: "Illness" });
+  await main.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page).toHaveURL(`${visit}?cancelled=1`);
+  await expect(main.getByText("Visit cancelled. Leave a call to give a new date?")).toBeVisible();
+  const details = main.locator("dl");
+  await expect(details.getByText("Reason for cancelling")).toBeVisible();
+  await expect(details.getByText("Illness", { exact: true })).toBeVisible();
+  await expect(main.locator('select[name="reason"]')).toHaveCount(0);
+
+  await page.goto(patient);
+  await expect(main.getByText(/: cancelled \(illness\)$/)).toHaveCount(1);
+
+  // Without a reason: one press, as before, and no reason line.
+  const other = await book();
+  await page.goto(other);
+  await main.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page).toHaveURL(`${other}?cancelled=1`);
+  await expect(main.getByRole("heading", { level: 1, name: new RegExp(surname) })).toBeVisible();
+  await expect(main.getByText("Reason for cancelling")).toHaveCount(0);
+});

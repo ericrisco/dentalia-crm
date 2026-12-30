@@ -752,6 +752,8 @@ export const appointments = pgTable(
     bookedAt: instant("booked_at").notNull().defaultNow(),
     /** Logistics only ("asks for a morning slot"). Clinical detail belongs in a clinical note. */
     note: text("note"),
+    /** Why it was cancelled, when reception said so. Only on a cancelled visit. */
+    cancelReason: text("cancel_reason", { enum: d.CANCEL_REASONS }),
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -768,6 +770,10 @@ export const appointments = pgTable(
     index("appointments_patient_idx").on(t.patientId, t.startsAt),
     check("appointments_subject_ck", sql`num_nonnulls(${t.patientId}, ${t.leadId}) >= 1`),
     check("appointments_range_ck", sql`${t.endsAt} > ${t.startsAt}`),
+    check(
+      "appointments_cancel_reason_ck",
+      sql`${t.cancelReason} is null or (${t.status} in ('cancelled', 'late_cancelled') and ${t.cancelReason} in (${sql.raw(d.CANCEL_REASONS.map((r) => `'${r}'`).join(", "))}))`,
+    ),
   ],
 );
 
