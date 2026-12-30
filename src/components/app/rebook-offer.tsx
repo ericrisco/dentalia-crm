@@ -17,18 +17,22 @@ import { useToast } from "@/components/ui/toast";
  * On the visit page it turns into what was left. In a list, `onClose` takes it away after either answer and a
  * toast says what was left; the list then decides where focus goes.
  *
- * On the page it shows only when the cancel redirect asked for it with `?cancelled=1`, read once at mount, and takes
- * that param out of the address (history.replaceState, not router.replace), so reload and Back do not ask again.
+ * On the page it shows only when the cancel redirect asked for it with `?cancelled=1` and takes that param out of the
+ * address (history.replaceState, not router.replace), so reload and Back do not ask again. Once shown it stays while
+ * the page is open: later server renders, such as the one after "Leave a call", no longer carry the flag.
  */
 export function RebookOffer({
   id,
   question,
   call = null,
+  offered = true,
   titleId,
   onClose,
 }: {
   id: string;
   question: string;
+  /** On the page, whether the server would ask; false again on renders after the flag left the address. */
+  offered?: boolean;
   /** Due day of the call already left for this visit. */
   call?: string | null;
   /** The page title, which takes focus when the notice goes on a page without a list. */
@@ -41,8 +45,13 @@ export function RebookOffer({
   const errorText = useErrorText();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [flagged] = useState(() => searchParams.get("cancelled") === "1");
+  const flagged = onClose ? true : offered && searchParams.get("cancelled") === "1";
+  const [shown, setShown] = useState(flagged);
   const [left, setLeft] = useState(call);
+  if (flagged && !shown) {
+    setShown(true);
+    setLeft(call);
+  }
   const [closed, setClosed] = useState(false);
   const [pending, start] = useTransition();
   const questionId = useId();
@@ -52,12 +61,13 @@ export function RebookOffer({
     (left ? done : leave).current?.focus();
   }, [left]);
   useEffect(() => {
-    if (onClose) return;
+    if (onClose || !flagged) return;
     const url = new URL(window.location.href);
     if (!url.searchParams.has("cancelled")) return;
     url.searchParams.delete("cancelled");
-    window.history.replaceState(window.history.state, "", url);
-  }, [onClose]);
+    // Without Next's own state, so its router takes the new address too and no later render puts the flag back.
+    window.history.replaceState(null, "", url);
+  }, [onClose, flagged]);
 
   const date = (day: string) =>
     format.dateTime(new Date(`${day}T00:00:00Z`), {
@@ -90,7 +100,7 @@ export function RebookOffer({
     });
   };
 
-  if (closed || (!onClose && !flagged)) return null;
+  if (closed || !shown) return null;
   if (left)
     return (
       <Notice tone="positive">

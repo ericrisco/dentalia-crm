@@ -83,6 +83,9 @@ test("after a cancel, reception leaves a call to give a new date", async ({ page
   for (const part of tomorrowParts()) await expect(done).toContainText(part);
   await expect(done).toBeFocused();
   await expect(leave).toHaveCount(0);
+  // The refresh after leaving the call neither drops the notice nor puts the flag back in the address.
+  await expect(page).toHaveURL(visit!);
+  await expect(done).toBeVisible();
 
   const tasks = await main.getByRole("link", { name: "Open Tasks" }).getAttribute("href");
 
