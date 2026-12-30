@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { type Database, t } from "@/server/db";
 import { pgError } from "@/server/errors";
 import { bookAppointment, setAppointmentStatus } from "@/server/modules/agenda";
-import { planBoard } from "@/server/modules/boards";
+import { planBoard, quotesWaitingCount } from "@/server/modules/boards";
 import { headline } from "@/server/modules/kpis";
 import { saveProcedure, setPrice } from "@/server/modules/catalogue";
 import { createPatient, listPatients } from "@/server/modules/patients";
@@ -902,5 +902,70 @@ describe("the plan board", () => {
     expect((await drafts({ band: "from_300" })).count).toBe(2);
     expect((await drafts({ band: "over_5000" })).count).toBe(0);
     expect((await drafts({ source: "walk_in" })).count).toBe(0);
+  });
+
+  describe("waiting for an answer for more than 7 days", () => {
+    const now = "2026-03-20T10:00:00Z";
+    async function quotes() {
+      const other = await makeTeam(db);
+      const prices = await makeCatalogue(db, other.clinic);
+      const quote = async (name: string, presentedAt: string | null) => {
+        const patient = await createPatient(other.receptionist, { firstName: "Waiting", lastName: name });
+        const plan = await createPlan(other.dentist, {
+          patientId: patient.id,
+          title: name,
+          dentistId: other.dentist.actor.userId!,
+        });
+        const { version } = await getPlan(other.dentist, plan.id);
+        await saveLine(other.dentist, plan.id, null, {
+          phaseId: version.alternatives[0]!.phases[0]!.id,
+          procedureId: prices.implant.id,
+          priceListId: prices.list.id,
+          tooth: 11,
+        });
+        if (presentedAt) await presentPlan(at(other.coordinator, presentedAt), plan.id, {});
+        return plan;
+      };
+      const eight = await quote("Eight days", "2026-03-12T09:00:00Z");
+      const six = await quote("Six days", "2026-03-14T09:00:00Z");
+      const negotiating = await quote("Negotiating", "2026-03-01T09:00:00Z");
+      await movePlan(at(other.coordinator, "2026-03-10T09:00:00Z"), negotiating.id, { stage: "negotiation" });
+      const accepted = await quote("Accepted", "2026-03-01T09:00:00Z");
+      const { version } = await getPlan(other.coordinator, accepted.id);
+      await acceptPlan(at(other.coordinator, "2026-03-05T09:00:00Z"), accepted.id, {
+        alternativeId: version.alternatives[0]!.id,
+        lineIds: version.alternatives[0]!.phases[0]!.lines.map((line) => line.id),
+        evidence: "signature_on_paper",
+        channel: "in_person",
+        signerName: "Waiting Accepted",
+      });
+      await quote("Draft", null);
+      return { other, eight, six, negotiating, accepted };
+    }
+
+    it("shows only presented and negotiation quotes presented more than 7 days ago", async () => {
+      const { other, eight, six, negotiating } = await quotes();
+      const columns = await planBoard(at(other.coordinator, now), { waiting: "1" });
+      const ids = columns.flatMap((column) => column.cards.map((card) => card.plan.id));
+      expect(ids.sort()).toEqual([eight.id, negotiating.id].sort());
+      expect(ids).not.toContain(six.id);
+      for (const column of columns)
+        if (column.stage !== "presented" && column.stage !== "negotiation") expect(column.count).toBe(0);
+      const all = await planBoard(at(other.coordinator, now), {});
+      expect(all.find((column) => column.stage === "draft")!.count).toBe(1);
+      expect(all.find((column) => column.stage === "accepted")!.count).toBe(1);
+    });
+
+    it("counts the same quotes the filtered board shows, for people who may see money", async () => {
+      const { other } = await quotes();
+      const ctx = at(other.manager, now);
+      const columns = await planBoard(ctx, { waiting: "1" });
+      const waiting = columns
+        .filter((column) => column.stage === "presented" || column.stage === "negotiation")
+        .reduce((sum, column) => sum + column.count, 0);
+      expect(await quotesWaitingCount(ctx)).toBe(2);
+      expect(await quotesWaitingCount(ctx)).toBe(waiting);
+      await refuses(quotesWaitingCount(at(other.hygienist, now)), "forbidden");
+    });
   });
 });
