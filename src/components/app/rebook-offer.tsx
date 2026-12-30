@@ -17,8 +17,8 @@ import { cn } from "@/lib/utils";
  * day suits them ("Any" unless someone chooses). Focus starts on "Leave a call", so a keyboard or screen reader lands
  * on the question.
  *
- * On the visit page it turns into what was left, and the page refreshes to show the part of the day. In a list, `onClose` takes it away after either answer and a
- * toast says what was left; the list then decides where focus goes.
+ * On the visit page it turns into what was left, and the page refreshes to show the part of the day. In a list,
+ * `onClose` takes it away after either answer and a toast says what was left; the list then decides where focus goes.
  */
 export function RebookOffer({
   id,
