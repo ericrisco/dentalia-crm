@@ -172,6 +172,7 @@ export async function createTask(ctx: Ctx | WriteCtx, input: TaskInput) {
       patientId: task.patientId,
       changes: { title: task.title, dueOn: task.dueOn },
     });
+    if (task.planId) await refreshPlanFollowup(w, task.planId);
     return task;
   });
 }

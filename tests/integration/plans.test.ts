@@ -9,7 +9,9 @@ import { saveProcedure, setPrice } from "@/server/modules/catalogue";
 import { createPatient, listPatients } from "@/server/modules/patients";
 import { saveRecall } from "@/server/modules/recall";
 import { exportPatient } from "@/server/modules/records";
+import { approveDraft, proposeDraft } from "@/server/modules/drafts";
 import { completeTask, createTask, postponeTask } from "@/server/modules/tasks";
+import { createToken } from "@/server/modules/tokens";
 import {
   acceptPlan,
   activateAlternative,
@@ -231,6 +233,45 @@ describe("a presented quote", () => {
     });
     await postponeTask(team.coordinator, call.id, "2026-02-10");
     expect((await load()).plan).toMatchObject({ stage: "accepted", nextFollowupOn: null });
+  });
+
+  it("moves the date on the card when a follow-up call is created earlier than the open ones", async () => {
+    const { plan, load, accept } = await presented();
+    await createTask(team.coordinator, { title: "Call", dueOn: "2026-01-15", planId: plan.id });
+    expect((await load()).plan.nextFollowupOn).toBe("2026-01-15");
+    await createTask(team.coordinator, { title: "Call again", dueOn: "2026-02-01", planId: plan.id });
+    expect((await load()).plan.nextFollowupOn).toBe("2026-01-15");
+    const loose = await createTask(team.coordinator, { title: "Call back", dueOn: "2026-01-10" });
+    expect(loose).toMatchObject({ title: "Call back", dueOn: "2026-01-10", planId: null });
+    expect((await load()).plan.nextFollowupOn).toBe("2026-01-15");
+    await accept();
+    await createTask(team.coordinator, {
+      title: "Call about the visit",
+      dueOn: "2026-01-12",
+      planId: plan.id,
+    });
+    expect((await load()).plan).toMatchObject({ stage: "accepted", nextFollowupOn: null });
+  });
+
+  it("moves the date on the card when an agent's call draft for the quote is approved", async () => {
+    const { plan, load } = await presented();
+    const { id } = await createToken(team.owner, { name: "Agent", scopes: ["tasks:write"] });
+    const agent = {
+      ...team.owner,
+      actor: {
+        ...team.owner.actor,
+        type: "agent" as const,
+        token: { id, name: "Agent", scopes: ["tasks:write"] as const },
+      },
+    };
+    const draft = await proposeDraft(agent, "task", "Call about the quote", {
+      title: "Call about the quote",
+      dueOn: "2026-01-14",
+      planId: plan.id,
+    });
+    expect((await load()).plan.nextFollowupOn).toBe("2026-01-16");
+    await approveDraft(team.coordinator, draft.id);
+    expect((await load()).plan.nextFollowupOn).toBe("2026-01-14");
   });
 
   it("moves follow-ups that land on a weekend to Monday when the clinic skips weekends", async () => {
