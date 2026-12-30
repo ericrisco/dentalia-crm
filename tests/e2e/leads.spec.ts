@@ -65,10 +65,28 @@ test.describe("correcting a lead", () => {
       await page.getByLabel("Name", { exact: true }).fill(`Dolores ${surname}`);
       await page.getByLabel("Phone").fill(phone);
       await page.getByRole("button", { name: "Save" }).click();
-      await expect(page).toHaveURL(new RegExp(`${leadUrl}\\?updated=1$`));
       await expect(page.getByRole("heading", { level: 1, name: `Dolores ${surname}` })).toBeVisible();
       await expect(page.getByRole("status").filter({ hasText: "Lead updated" })).toBeVisible();
       await expect(page.getByRole("link", { name: phone })).toBeVisible();
+      // The notice belongs to the save, not to the address: once shown, `updated` leaves the URL.
+      await expect(page).toHaveURL(new RegExp(`${leadUrl}$`));
+    });
+
+    await test.step("reloading or coming back does not say Lead updated again", async () => {
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1, name: `Dolores ${surname}` })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "Lead updated" })).toHaveCount(0);
+      await page.goto("/leads");
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`${leadUrl}$`));
+      await expect(page.getByRole("heading", { level: 1, name: `Dolores ${surname}` })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "Lead updated" })).toHaveCount(0);
+    });
+
+    await test.step("the notice takes only `updated` out of the address", async () => {
+      await page.goto(`${leadUrl}?page=1&updated=1`);
+      await expect(page.getByRole("status").filter({ hasText: "Lead updated" })).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`${leadUrl}\\?page=1$`));
     });
 
     await test.step("the lead list finds it by the new phone", async () => {
