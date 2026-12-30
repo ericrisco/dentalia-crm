@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { RebookOffer } from "@/components/app/rebook-offer";
 import { ActionButton } from "@/components/ui/form";
 import { Panel } from "@/components/ui/layout";
 import { type FormState } from "@/lib/form-state";
@@ -25,7 +26,8 @@ export interface ConfirmRow {
 
 /**
  * Booked visits of one day, to phone and confirm. When a row leaves, focus goes to the row that takes its place,
- * or to the page title when no row follows: the browser would drop it on the body.
+ * or to the page title when no row follows: the browser would drop it on the body. A cancel may first ask, above
+ * the list, whether to leave a call to give a new date; focus moves on once it is answered.
  */
 export function ConfirmList({
   rows,
@@ -44,6 +46,12 @@ export function ConfirmList({
   const router = useRouter();
   const list = useRef<HTMLUListElement>(null);
   const pressed = useRef<{ id: string; index: number } | null>(null);
+  const rebook = useTranslations("agenda.rebookCall");
+  const [offer, setOffer] = useState<{ id: string; name: string; index: number } | null>(null);
+  const focusRow = (index: number) => {
+    const next = list.current?.children[index]?.querySelector<HTMLElement>("a[href], button:enabled");
+    (next ?? document.getElementById(titleId))?.focus();
+  };
   useEffect(() => {
     const last = pressed.current;
     pressed.current = null;
@@ -52,13 +60,37 @@ export function ConfirmList({
     (next ?? document.getElementById(titleId))?.focus();
   }, [rows, titleId]);
 
-  if (rows.length === 0) return empty;
+  const notice = offer ? (
+    <div className="mb-5">
+      <RebookOffer
+        key={offer.id}
+        id={offer.id}
+        question={rebook("offerNamed", { name: offer.name })}
+        onClose={() => {
+          setOffer(null);
+          focusRow(offer.index);
+        }}
+      />
+    </div>
+  ) : null;
+  if (rows.length === 0)
+    return (
+      <>
+        {notice}
+        {empty}
+      </>
+    );
   const button = (row: ConfirmRow, index: number, status: "confirmed" | "cancelled") => (
     <ActionButton
       action={async (state: FormState, data: FormData) => {
         const result = await visitStatusAction(row.id, state, data);
         // Someone else changed the visit meanwhile: show the list as it is now.
         if (result.status === "error") router.refresh();
+        if (result.status === "ok" && (result.data as { offerCall?: boolean } | undefined)?.offerCall) {
+          // The offer takes focus; the next row gets it once the offer is answered.
+          pressed.current = null;
+          setOffer({ id: row.id, name: row.name, index });
+        }
         return result;
       }}
       hidden={{ status }}
@@ -74,49 +106,52 @@ export function ConfirmList({
     </ActionButton>
   );
   return (
-    <Panel flush>
-      <ul ref={list} aria-labelledby={titleId} className="divide-y divide-rule">
-        {rows.map((row, index) => (
-          <li
-            key={row.id}
-            className="grid grid-cols-1 items-center gap-x-5 gap-y-2 px-5 py-3 md:grid-cols-[4rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
-          >
-            <span className="font-medium">{row.time}</span>
-            <div className="min-w-0">
-              {row.href ? (
-                <Link href={row.href} className="font-medium underline-offset-4 hover:underline">
-                  {row.name}
-                </Link>
-              ) : (
-                <span className="font-medium">{row.name}</span>
-              )}
-              {row.channel ? <span className="block text-sm text-muted">{row.channel}</span> : null}
-            </div>
-            <div className="min-w-0">
-              {row.tel ? (
-                <a
-                  href={row.tel}
-                  className="inline-flex min-h-11 items-center text-accent underline underline-offset-4 md:min-h-0"
-                >
-                  {row.phone}
-                </a>
-              ) : (
-                <span className="text-muted">{t("noPhone")}</span>
-              )}
-            </div>
-            <div className="min-w-0 text-sm text-muted">
-              <span className="block truncate">{row.professional}</span>
-              <span className="block truncate">{row.room}</span>
-            </div>
-            {canWrite ? (
-              <div className="flex gap-2 md:justify-end">
-                {button(row, index, "confirmed")}
-                {button(row, index, "cancelled")}
+    <>
+      {notice}
+      <Panel flush>
+        <ul ref={list} aria-labelledby={titleId} className="divide-y divide-rule">
+          {rows.map((row, index) => (
+            <li
+              key={row.id}
+              className="grid grid-cols-1 items-center gap-x-5 gap-y-2 px-5 py-3 md:grid-cols-[4rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+            >
+              <span className="font-medium">{row.time}</span>
+              <div className="min-w-0">
+                {row.href ? (
+                  <Link href={row.href} className="font-medium underline-offset-4 hover:underline">
+                    {row.name}
+                  </Link>
+                ) : (
+                  <span className="font-medium">{row.name}</span>
+                )}
+                {row.channel ? <span className="block text-sm text-muted">{row.channel}</span> : null}
               </div>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </Panel>
+              <div className="min-w-0">
+                {row.tel ? (
+                  <a
+                    href={row.tel}
+                    className="inline-flex min-h-11 items-center text-accent underline underline-offset-4 md:min-h-0"
+                  >
+                    {row.phone}
+                  </a>
+                ) : (
+                  <span className="text-muted">{t("noPhone")}</span>
+                )}
+              </div>
+              <div className="min-w-0 text-sm text-muted">
+                <span className="block truncate">{row.professional}</span>
+                <span className="block truncate">{row.room}</span>
+              </div>
+              {canWrite ? (
+                <div className="flex gap-2 md:justify-end">
+                  {button(row, index, "confirmed")}
+                  {button(row, index, "cancelled")}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </>
   );
 }

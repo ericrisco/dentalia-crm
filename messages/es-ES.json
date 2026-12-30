@@ -139,7 +139,8 @@
     "file_required": "Elige un archivo.",
     "name_taken": "Ese nombre ya está en uso.",
     "record_number_taken": "Otro paciente ya tiene ese número en el otro programa.",
-    "schedule_incomplete": "Cada pago necesita un concepto, un importe y una fecha."
+    "schedule_incomplete": "Cada pago necesita un concepto, un importe y una fecha.",
+    "has_live_visit": "Esta persona ya tiene otra cita."
   },
   "validation": {
     "required": "Es obligatorio.",
@@ -512,7 +513,8 @@
     "openTitle": "Tareas abiertas",
     "openNone": "No hay tareas abiertas.",
     "teamHas": "{count, plural, one {El equipo tiene # tarea en esta pestaña.} other {El equipo tiene # tareas en esta pestaña.}}",
-    "seeEveryone": "Ver las de todos"
+    "seeEveryone": "Ver las de todos",
+    "rebookCallTitle": "Llamar para dar otra cita"
   },
   "timeline": {
     "title": "Historial",
@@ -1023,6 +1025,14 @@
       "cancelled": "Cita cancelada",
       "confirmLabel": "Confirmar la cita de {name}",
       "cancelLabel": "Cancelar la cita de {name}"
+    },
+    "rebookCall": {
+      "offer": "Cita cancelada. ¿Dejar una llamada para dar otra cita?",
+      "offerNamed": "Cita de {name} cancelada. ¿Dejar una llamada para dar otra cita?",
+      "leave": "Dejar una llamada",
+      "dismiss": "No, gracias",
+      "left": "Llamada dejada en Tareas para el {date}",
+      "leftLink": "Abrir Tareas"
     }
   },
   "recall": {

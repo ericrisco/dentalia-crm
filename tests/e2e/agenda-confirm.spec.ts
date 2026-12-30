@@ -172,3 +172,82 @@ test("the data protection officer cannot open the list", async ({ browser }) => 
     page.getByRole("heading", { level: 1, name: "You do not have access to this screen" }),
   ).toBeVisible();
 });
+
+/** A new patient with a visit on each of `days`, booked with the first free slot. */
+async function patientWithVisits(page: Page, first: string, days: string[]) {
+  const surname = `Rebook${unique()}`;
+  await page.goto("/patients/new");
+  await page.getByLabel("First name").fill(first);
+  await page.getByLabel("Last names").fill(surname);
+  await page.getByLabel("Phone").fill(`7${Date.now().toString().slice(-8)}`);
+  await page.getByRole("button", { name: "Create record" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `${first} ${surname}` })).toBeVisible();
+  const patientId = page.url().split("/").pop();
+  for (const day of days) {
+    await page.goto(`/agenda/new?patient=${patientId}&date=${day}`);
+    await page.getByLabel("Professional").selectOption({ label: "Dra. Elena Sanchis" });
+    await page.getByText("Next free slots").waitFor();
+    await page.getByRole("group", { name: "Next free slots" }).getByRole("button").first().click();
+    await expect(page.getByLabel("Date")).toHaveValue(day);
+    await page.getByRole("button", { name: "Book visit" }).click();
+    await expect(page).toHaveURL(`/agenda?date=${day}`);
+  }
+  return `${first} ${surname}`;
+}
+
+/** Tabs from the person's name to the Cancel button of their row, as a keyboard user would. */
+async function tabToCancel(page: Page, name: string) {
+  const row = rows(page).filter({ hasText: name });
+  await row.getByRole("link", { name }).focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+  await expect(row.getByRole("button", { name: `Cancel the visit of ${name}` })).toBeFocused();
+}
+
+test("a cancel on the list offers a call, and focus moves on after it", async ({ page }) => {
+  const { day: tomorrow } = await todayLine(page);
+  const name = await patientWithVisits(page, "Iker", [tomorrow]);
+  await page.goto(`/agenda/confirm?date=${tomorrow}`);
+  const main = page.getByRole("main");
+  await tabToCancel(page, name);
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByText("Visit cancelled", { exact: true })).toBeVisible();
+  await expect(rows(page).filter({ hasText: name })).toHaveCount(0);
+  await expect(main.getByText(`Visit of ${name} cancelled. Leave a call to give a new date?`)).toBeVisible();
+  const leave = main.getByRole("button", { name: "Leave a call" });
+  await expect(leave).toBeFocused();
+  // The question sits above the list, not inside it.
+  await expect(rows(page).getByRole("button", { name: "Leave a call" })).toHaveCount(0);
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Call left in Tasks for /)).toBeVisible();
+  await expect(leave).toHaveCount(0);
+  await expect(page.locator("body")).not.toBeFocused();
+  const focusedOnRowOrTitle = await page.evaluate(() => {
+    const focused = document.activeElement;
+    return (
+      focused?.id === "confirm-title" || Boolean(focused?.closest("ul[aria-labelledby=confirm-title] li"))
+    );
+  });
+  expect(focusedOnRowOrTitle, "focus is on the next row or on the title").toBe(true);
+
+  await page.goto("/tasks?owner=all&due=week");
+  const call = page.getByRole("main").getByRole("listitem").filter({ hasText: name });
+  await expect(call).toHaveCount(1);
+  await expect(call).toContainText("Llamar para dar otra cita");
+});
+
+test("a cancel on the list does not offer a call to someone booked again", async ({ page }) => {
+  const { day: tomorrow } = await todayLine(page);
+  const later = new Date(`${tomorrow}T12:00:00Z`);
+  later.setUTCDate(later.getUTCDate() + 7);
+  const name = await patientWithVisits(page, "Lucía", [tomorrow, later.toISOString().slice(0, 10)]);
+  await page.goto(`/agenda/confirm?date=${tomorrow}`);
+  await tabToCancel(page, name);
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByText("Visit cancelled", { exact: true })).toBeVisible();
+  await expect(rows(page).filter({ hasText: name })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("button", { name: "Leave a call" })).toHaveCount(0);
+  await expect(page.locator("body")).not.toBeFocused();
+});

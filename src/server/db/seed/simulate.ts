@@ -965,7 +965,9 @@ export async function simulate(db: Database, realNow: Date, seed = 20_261) {
             durationMinutes: procedure.durationMinutes,
           });
           const status = (moment: Date, next: string) =>
-            later(moment, (m) => setAppointmentStatus(ctx("rocio", m), appointment.id, next));
+            later(moment, async (m) => {
+              await setAppointmentStatus(ctx("rocio", m), appointment.id, next);
+            });
           if (r.chance(d <= 1 ? 0.75 : 0.35)) status(new Date(when.getTime() + 86_400_000), "confirmed");
           status(appointment.startsAt, r.chance(0.93) ? "attended" : "no_show");
         });
