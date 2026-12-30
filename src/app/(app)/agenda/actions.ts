@@ -21,6 +21,16 @@ export async function rescheduleAction(id: string, _state: FormState, data: Form
 export const visitStatusAction = async (id: string, _state: FormState, data: FormData) =>
   act((ctx) => agenda.setAppointmentStatus(ctx, id, data.get("status")));
 
+/** A cancel from the visit page reloads it with the offer to leave a call, shown only right after the cancel. */
+export async function cancelVisitAction(id: string, state: FormState, data: FormData): Promise<FormState> {
+  const result = await visitStatusAction(id, state, data);
+  if (result.status === "ok") redirect(`/agenda/${id}?cancelled=1`);
+  return result;
+}
+
+export const rebookCallAction = async (id: string) =>
+  act(async (ctx) => ({ dueOn: (await agenda.leaveRebookCall(ctx, id)).task.dueOn }));
+
 /** Next free slots for the booking form. */
 export async function slotsAction(input: {
   chairId: string;

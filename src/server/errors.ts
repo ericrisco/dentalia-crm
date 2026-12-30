@@ -27,6 +27,7 @@ export type ErrorCode =
   | "visit_required"
   | "not_started_yet"
   | "status_not_allowed"
+  | "has_live_visit"
   | "file_required"
   | "price_missing"
   | "tooth_required"

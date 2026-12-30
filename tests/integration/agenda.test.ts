@@ -5,9 +5,11 @@ import {
   type AppointmentInput,
   bookAppointment,
   findSlots,
+  leaveRebookCall,
   listAppointments,
   listChairs,
   listProfessionals,
+  rebookCallOffer,
   rescheduleAppointment,
   setAppointmentStatus,
   visitsToConfirm,
@@ -535,5 +537,222 @@ describe("day columns", () => {
 
     // A day with no visit of theirs looks as before.
     expect(withVisitHolders(chairs, [], (item) => item.chair)).toEqual([{ ...chairs[0], inactive: false }]);
+  });
+});
+
+describe("a call to give a new date after a cancel", () => {
+  const cancelled = async (
+    over: Partial<AppointmentInput> & { day: string; time: string },
+    status: "cancelled" | "late_cancelled" = "cancelled",
+    ctx = team.receptionist,
+  ) => {
+    const { appointment } = await book(over, ctx);
+    const result = await setAppointmentStatus(ctx, appointment.id, status);
+    return { appointment, result };
+  };
+  const newPatient = async (firstName: string) =>
+    (await createPatient(team.receptionist, { firstName, lastName: "Cancels" })).id;
+  const callsFor = (appointmentId: string) =>
+    db.select().from(t.tasks).where(eq(t.tasks.appointmentId, appointmentId));
+  const row = async (id: string) =>
+    (await db.select().from(t.appointments).where(eq(t.appointments.id, id)))[0]!;
+
+  it("is offered only for a cancelled visit of someone with nothing else booked", async () => {
+    const own = await newPatient("Offer");
+    const other = await newPatient("Other");
+    const { appointment } = await cancelled({ patientId: own, day: "2026-04-01", time: "09:00" });
+    expect(await rebookCallOffer(team.receptionist, await row(appointment.id))).toBe(true);
+
+    // Another patient's live visit does not count.
+    await book({ patientId: other, day: "2026-04-02", time: "09:00" });
+    expect(await rebookCallOffer(team.receptionist, await row(appointment.id))).toBe(true);
+
+    // The same patient booked again, even for today, does.
+    const again = (await book({ patientId: own, day: "2026-01-14", time: "11:00", chairId: team.chair2.id }))
+      .appointment;
+    expect(await rebookCallOffer(team.receptionist, await row(appointment.id))).toBe(false);
+    await setAppointmentStatus(team.receptionist, again.id, "confirmed");
+    expect(await rebookCallOffer(team.receptionist, await row(appointment.id))).toBe(false);
+    // A visit that is not cancelled offers nothing.
+    expect(await rebookCallOffer(team.receptionist, await row(again.id))).toBe(false);
+  });
+
+  it("uses the lead when the visit has no patient, and needs both permissions", async () => {
+    const lead = await createLead(team.receptionist, {
+      name: "Rebook Lead",
+      phone: "633445566",
+      source: "referral",
+    });
+    const visit = {
+      patientId: null,
+      leadId: lead.id,
+      type: "first_visit_free" as const,
+      durationMinutes: 30,
+    };
+    const { appointment } = await cancelled({ ...visit, day: "2026-04-06", time: "09:00" });
+    const cancelledRow = await row(appointment.id);
+    expect(await rebookCallOffer(team.receptionist, cancelledRow)).toBe(true);
+    expect(await rebookCallOffer(team.hygienist, cancelledRow)).toBe(true);
+    const assistant = ctxFor(db, team.clinic, await makeUser(db, team.clinic, ["assistant"]));
+    expect(await rebookCallOffer(assistant, cancelledRow)).toBe(false);
+    expect(await rebookCallOffer(team.external, cancelledRow)).toBe(false);
+    await book({ ...visit, day: "2026-04-07", time: "09:00" });
+    expect(await rebookCallOffer(team.receptionist, cancelledRow)).toBe(false);
+  });
+
+  it("is offered by setAppointmentStatus right after a cancel only", async () => {
+    const own = await newPatient("Status");
+    const { result } = await cancelled({ patientId: own, day: "2026-04-08", time: "09:00" });
+    expect(result).toEqual({ offerCall: true });
+    const { appointment } = await book({ patientId: own, day: "2026-04-09", time: "09:00" });
+    expect(await setAppointmentStatus(team.receptionist, appointment.id, "confirmed")).toEqual({
+      offerCall: false,
+    });
+
+    const busy = await newPatient("Busy");
+    await book({ patientId: busy, day: "2026-04-10", time: "11:00" });
+    const late = await cancelled(
+      { patientId: busy, day: "2026-04-10", time: "09:00", chairId: team.chair2.id },
+      "late_cancelled",
+      team.hygienist,
+    );
+    expect(late.result).toEqual({ offerCall: false });
+  });
+
+  it("leaves one phone call for the reception queue tomorrow, titled in the clinic's language", async () => {
+    const own = await newPatient("Spanish");
+    const { appointment } = await cancelled({ patientId: own, day: "2026-04-13", time: "09:00" });
+    const { task, created } = await leaveRebookCall(team.receptionist, appointment.id);
+    expect(created).toBe(true);
+    expect(task).toMatchObject({
+      clinicId: team.clinic.id,
+      title: "Llamar para dar otra cita",
+      channel: "phone",
+      dueOn: "2026-01-15",
+      status: "open",
+      assigneeRole: "receptionist",
+      assigneeId: null,
+      patientId: own,
+      leadId: null,
+      planId: null,
+      appointmentId: appointment.id,
+      cadenceTrigger: null,
+      createdBy: team.receptionist.actor.userId,
+    });
+    const audit = await db.select().from(t.auditLog).where(eq(t.auditLog.entityId, task.id));
+    expect(audit.map((entry) => entry.action)).toEqual(["task.created"]);
+    expect(await rebookCallOffer(team.receptionist, await row(appointment.id))).toBe(false);
+
+    // An English clinic gets English, even for a person who reads the app in Spanish.
+    const english = await makeTeam(db, { defaultLocale: "en" });
+    const reader = ctxFor(
+      db,
+      english.clinic,
+      await makeUser(db, english.clinic, ["receptionist"], { locale: "es-ES" }),
+    );
+    const lead = await createLead(reader, { name: "English Lead", phone: "644556677", source: "referral" });
+    const patient = (await createPatient(reader, { firstName: "English", lastName: "Patient" })).id;
+    const { appointment: visit } = await bookAppointment(reader, {
+      patientId: patient,
+      leadId: lead.id,
+      chairId: english.chair.id,
+      professionalId: english.dentist.actor.userId!,
+      type: "treatment",
+      day: "2026-04-14",
+      time: "09:00",
+      durationMinutes: 30,
+    });
+    await setAppointmentStatus(reader, visit.id, "late_cancelled");
+    const left = await leaveRebookCall(reader, visit.id);
+    expect(left.task).toMatchObject({
+      title: "Call to give a new date",
+      patientId: patient,
+      leadId: lead.id,
+      appointmentId: visit.id,
+      createdBy: reader.actor.userId,
+    });
+  });
+
+  it("never leaves two calls for one visit", async () => {
+    const own = await newPatient("Twice");
+    const { appointment } = await cancelled({ patientId: own, day: "2026-04-15", time: "09:00" });
+    const first = await leaveRebookCall(team.receptionist, appointment.id);
+    const second = await leaveRebookCall(team.receptionist, appointment.id);
+    expect([first.created, second.created, second.task.id]).toEqual([true, false, first.task.id]);
+    expect(await callsFor(appointment.id)).toHaveLength(1);
+
+    const other = await newPatient("Together");
+    const { appointment: visit } = await cancelled({ patientId: other, day: "2026-04-15", time: "11:00" });
+    const both = await Promise.all([
+      leaveRebookCall(team.receptionist, visit.id),
+      leaveRebookCall(team.coordinator, visit.id),
+    ]);
+    expect(both.map((result) => result.created).sort()).toEqual([false, true]);
+    expect(both[0].task.id).toBe(both[1].task.id);
+    expect((await callsFor(visit.id)).filter((task) => task.status !== "cancelled")).toHaveLength(1);
+  });
+
+  it("refuses who may not, other clinics, visits not cancelled and people booked again", async () => {
+    const own = await newPatient("Refused");
+    const { appointment } = await cancelled({ patientId: own, day: "2026-04-16", time: "09:00" });
+    const assistant = ctxFor(db, team.clinic, await makeUser(db, team.clinic, ["assistant"]));
+    await refuses(leaveRebookCall(assistant, appointment.id), "forbidden");
+    await refuses(leaveRebookCall(team.external, appointment.id), "forbidden");
+    const noTasks = {
+      ...team.receptionist,
+      actor: {
+        ...team.receptionist.actor,
+        permissions: new Set([...team.receptionist.actor.permissions].filter((p) => p !== "tasks:write")),
+      },
+    };
+    await refuses(leaveRebookCall(noTasks, appointment.id), "forbidden");
+    const other = await makeTeam(db);
+    await refuses(leaveRebookCall(other.receptionist, appointment.id), "not_found");
+
+    const { appointment: live } = await book({ patientId: own, day: "2026-04-17", time: "09:00" });
+    await refuses(leaveRebookCall(team.receptionist, live.id), "status_not_allowed");
+    await refuses(leaveRebookCall(team.receptionist, appointment.id), "has_live_visit");
+    expect(await callsFor(appointment.id)).toEqual([]);
+    expect(await callsFor(live.id)).toEqual([]);
+  });
+
+  it("is closed by itself once the person is booked again", async () => {
+    const own = await newPatient("Rebooked");
+    const other = await newPatient("Waiting");
+    const { appointment } = await cancelled({ patientId: own, day: "2026-04-20", time: "09:00" });
+    const { appointment: otherVisit } = await cancelled({
+      patientId: other,
+      day: "2026-04-20",
+      time: "11:00",
+    });
+    const call = (await leaveRebookCall(team.receptionist, appointment.id)).task;
+    const otherCall = (await leaveRebookCall(team.receptionist, otherVisit.id)).task;
+    const manual = await createTask(team.receptionist, {
+      title: "Send the invoice",
+      dueOn: "2026-01-16",
+      patientId: own,
+    });
+    await book({ patientId: own, day: "2026-04-21", time: "09:00" });
+    const status = async (id: string) =>
+      (await db.select().from(t.tasks).where(eq(t.tasks.id, id))).map((task) => task.status);
+    expect(await status(call.id)).toEqual(["cancelled"]);
+    expect(await status(otherCall.id)).toEqual(["open"]);
+    expect(await status(manual.id)).toEqual(["open"]);
+
+    const lead = await createLead(team.receptionist, {
+      name: "Rebooked Lead",
+      phone: "655667788",
+      source: "referral",
+    });
+    const visit = {
+      patientId: null,
+      leadId: lead.id,
+      type: "first_visit_free" as const,
+      durationMinutes: 30,
+    };
+    const { appointment: leadVisit } = await cancelled({ ...visit, day: "2026-04-22", time: "09:00" });
+    const leadCall = (await leaveRebookCall(team.receptionist, leadVisit.id)).task;
+    await book({ ...visit, day: "2026-04-23", time: "09:00" });
+    expect(await status(leadCall.id)).toEqual(["cancelled"]);
   });
 });

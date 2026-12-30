@@ -1,4 +1,5 @@
-import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { createTranslator } from "next-intl";
 import { z } from "zod";
 import {
   APPOINTMENT_STATUSES,
@@ -17,7 +18,8 @@ import {
   today,
   wallClockToInstant,
 } from "@/lib/time";
-import { authorize, type Ctx, write, type WriteCtx } from "@/server/context";
+import { loadMessages } from "@/i18n/messages";
+import { authorize, can, type Ctx, write, type WriteCtx } from "@/server/context";
 import { t } from "@/server/db";
 import { AppError, pgError } from "@/server/errors";
 import { canOwnPlans, canTreat } from "@/server/permissions";
@@ -256,6 +258,8 @@ export async function bookAppointment(ctx: Ctx, input: AppointmentInput) {
       if (lead) await cancelCadence(w, "lead_created", { leadId: lead.id });
       if (patientId) await cancelCadence(w, "no_show", { patientId });
       else if (lead) await cancelCadence(w, "no_show", { leadId: lead.id });
+      if (patientId) await cancelRebookCalls(w, { patientId });
+      else if (lead) await cancelRebookCalls(w, { leadId: lead.id });
       if (
         lead &&
         FIRST_VISIT_TYPES.includes(data.type) &&
@@ -360,8 +364,127 @@ export async function setAppointmentStatus(ctx: Ctx, id: string, status: unknown
       if (next === "no_show") await onNoShow(w, appointment);
       if (next === "cancelled" || next === "late_cancelled" || next === "no_show")
         await onVisitLost(w, appointment);
+      const cancelled = CANCELLED.includes(next);
+      return { offerCall: cancelled && (await rebookCallOffer(w, { ...appointment, status: next })) };
     }),
   );
+}
+
+const CANCELLED: AppointmentStatus[] = ["cancelled", "late_cancelled"];
+
+/** The open or done call left to give this visit a new date. Cancelled ones do not count. */
+async function rebookCallOf(ctx: Ctx, appointmentId: string) {
+  const [task] = await ctx.db
+    .select()
+    .from(t.tasks)
+    .where(
+      and(
+        eq(t.tasks.clinicId, ctx.clinic.id),
+        eq(t.tasks.appointmentId, appointmentId),
+        isNull(t.tasks.cadenceTrigger),
+        ne(t.tasks.status, "cancelled"),
+      ),
+    )
+    .limit(1);
+  return task ?? null;
+}
+
+/** Another booked or confirmed visit of the same patient (or lead, when there is no patient) from today on. */
+async function hasLiveVisit(ctx: Ctx, appointment: Appointment) {
+  const { start } = dayRange(today(ctx.clinic.timezone, ctx.now()), ctx.clinic.timezone);
+  const [live] = await ctx.db
+    .select({ id: t.appointments.id })
+    .from(t.appointments)
+    .where(
+      and(
+        eq(t.appointments.clinicId, ctx.clinic.id),
+        appointment.patientId
+          ? eq(t.appointments.patientId, appointment.patientId)
+          : eq(t.appointments.leadId, appointment.leadId!),
+        ne(t.appointments.id, appointment.id),
+        inArray(t.appointments.status, ["booked", "confirmed"]),
+        gte(t.appointments.startsAt, start),
+      ),
+    )
+    .limit(1);
+  return Boolean(live);
+}
+
+/**
+ * Whether to offer reception a call to give a cancelled visit a new date. The service and the screens share it,
+ * so they never disagree.
+ */
+export async function rebookCallOffer(ctx: Ctx, appointment: Appointment) {
+  if (!CANCELLED.includes(appointment.status)) return false;
+  if (!can(ctx, "tasks:write") || !can(ctx, "agenda:write")) return false;
+  if (await rebookCallOf(ctx, appointment.id)) return false;
+  return !(await hasLiveVisit(ctx, appointment));
+}
+
+/** The call left to give this visit a new date, if any. */
+export async function rebookCall(ctx: Ctx, appointmentId: string) {
+  authorize(ctx, "tasks:read");
+  return rebookCallOf(ctx, appointmentId);
+}
+
+/**
+ * Leaves reception a phone call for tomorrow to give a cancelled visit a new date. Asking twice returns the first
+ * call: the lock on the visit makes two requests wait for each other.
+ */
+export async function leaveRebookCall(ctx: Ctx, appointmentId: string) {
+  authorize(ctx, "tasks:write");
+  authorize(ctx, "agenda:write");
+  return write(ctx, async (w) => {
+    const appointment = await lockAppointment(w, appointmentId);
+    if (!CANCELLED.includes(appointment.status)) throw new AppError("status_not_allowed");
+    const existing = await rebookCallOf(w, appointment.id);
+    if (existing) return { task: existing, created: false };
+    if (await hasLiveVisit(w, appointment)) throw new AppError("has_live_visit");
+    // The title is in the language of the clinic, whoever leaves the call, like cadence titles.
+    const locale = w.clinic.defaultLocale;
+    const translate = createTranslator({ locale, messages: await loadMessages(locale), namespace: "tasks" });
+    const [task] = await w.db
+      .insert(t.tasks)
+      .values({
+        clinicId: w.clinic.id,
+        title: translate("rebookCallTitle"),
+        channel: "phone",
+        dueOn: addDays(today(w.clinic.timezone, w.now()), 1),
+        assigneeRole: "receptionist",
+        patientId: appointment.patientId,
+        leadId: appointment.leadId,
+        appointmentId: appointment.id,
+        createdBy: w.actor.userId,
+      })
+      .returning();
+    if (!task) throw new AppError("conflict");
+    w.audit({
+      action: "task.created",
+      entity: "task",
+      entityId: task.id,
+      patientId: task.patientId,
+      changes: { title: task.title, dueOn: task.dueOn },
+    });
+    return { task, created: true };
+  });
+}
+
+/** A new visit answers the calls left to give a cancelled one a new date. Manual and cadence tasks stay. */
+async function cancelRebookCalls(w: WriteCtx, subject: { patientId: string } | { leadId: string }) {
+  await w.db
+    .update(t.tasks)
+    .set({ status: "cancelled" })
+    .where(
+      and(
+        eq(t.tasks.clinicId, w.clinic.id),
+        "patientId" in subject
+          ? eq(t.tasks.patientId, subject.patientId)
+          : eq(t.tasks.leadId, subject.leadId),
+        isNotNull(t.tasks.appointmentId),
+        isNull(t.tasks.cadenceTrigger),
+        eq(t.tasks.status, "open"),
+      ),
+    );
 }
 
 const countNoShow = (w: WriteCtx, patientId: string, by: 1 | -1) =>

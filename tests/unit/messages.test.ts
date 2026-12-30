@@ -67,6 +67,25 @@ describe("messages", () => {
     expect(spanish.get("agenda.confirmList.today")).toBe("Hoy");
   });
 
+  it("offer the call to give a new date in both languages", () => {
+    const keys = [
+      "agenda.rebookCall.offer",
+      "agenda.rebookCall.offerNamed",
+      "agenda.rebookCall.leave",
+      "agenda.rebookCall.dismiss",
+      "agenda.rebookCall.left",
+      "agenda.rebookCall.leftLink",
+      "errors.has_live_visit",
+      "tasks.rebookCallTitle",
+    ];
+    expect(keys.filter((key) => !english.has(key) || !spanish.has(key))).toEqual([]);
+    expect(keys.filter((key) => spanish.get(key) === english.get(key))).toEqual([]);
+    expect(english.get("tasks.rebookCallTitle")).toBe("Call to give a new date");
+    expect(spanish.get("tasks.rebookCallTitle")).toBe("Llamar para dar otra cita");
+    expect(placeholders(english.get("agenda.rebookCall.offerNamed")!)).toEqual(["name:argument"]);
+    expect(placeholders(english.get("agenda.rebookCall.left")!)).toEqual(["date:argument"]);
+  });
+
   it("name the Excel CSV format in English in the English text", () => {
     const text = english.get("errors.csv_encoding");
     expect(text).toContain("“CSV UTF-8 (Comma delimited)”");

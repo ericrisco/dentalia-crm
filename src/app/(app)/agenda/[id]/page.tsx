@@ -6,6 +6,7 @@ import { type ReactNode } from "react";
 import { BackLink } from "@/components/app/back-link";
 import { BookingForm } from "@/components/app/booking-form";
 import { visitName } from "@/components/app/chair-day";
+import { RebookOffer } from "@/components/app/rebook-offer";
 import { VisitStatusBadge } from "@/components/app/status";
 import { ActionButton } from "@/components/ui/form";
 import { Facts, Notice, PageHeader, Panel } from "@/components/ui/layout";
@@ -14,17 +15,17 @@ import { dayOf, timeOf, today } from "@/lib/time";
 import { orNotFound } from "@/server/action";
 import { requirePage } from "@/server/auth/current";
 import { can } from "@/server/context";
-import { getAppointment, nextStatuses } from "@/server/modules/agenda";
+import { getAppointment, nextStatuses, rebookCall, rebookCallOffer } from "@/server/modules/agenda";
 import { bookingOptions } from "@/server/modules/booking-options";
-import { visitStatusAction } from "../actions";
+import { cancelVisitAction, visitStatusAction } from "../actions";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("agenda"))("visit") };
 }
 
-export default async function VisitPage({ params }: PageProps<"/agenda/[id]">) {
+export default async function VisitPage({ params, searchParams }: PageProps<"/agenda/[id]">) {
   const ctx = await requirePage("agenda:read");
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const item = await orNotFound(getAppointment(ctx, id));
   const { appointment, patient, lead, professional, chair, procedure } = item;
   const { timezone } = ctx.clinic;
@@ -51,6 +52,12 @@ export default async function VisitPage({ params }: PageProps<"/agenda/[id]">) {
     ? { href: `/patients/${appointment.patientId}`, allowed: can(ctx, "patients:read") }
     : { href: `/leads/${appointment.leadId}`, allowed: can(ctx, "leads:read") };
   const phone = patient?.phone ?? lead?.phone;
+  // Only right after a cancel made here: visits cancelled earlier never ask.
+  const justCancelled =
+    query.cancelled === "1" &&
+    (appointment.status === "cancelled" || appointment.status === "late_cancelled");
+  const call = justCancelled && can(ctx, "tasks:read") ? await rebookCall(ctx, id) : null;
+  const offerCall = justCancelled && !call && (await rebookCallOffer(ctx, appointment));
   const facts: [ReactNode, ReactNode][] = [
     [
       t("patient"),
@@ -97,6 +104,7 @@ export default async function VisitPage({ params }: PageProps<"/agenda/[id]">) {
     <>
       <PageHeader
         title={visitName(item)}
+        titleId="visit-title"
         badge={<VisitStatusBadge status={appointment.status} />}
         subtitle={`${types(appointment.type)} · ${format.day(day, "long")}, ${format.time(appointment.startsAt)}`}
         back={<BackLink href={`/agenda?date=${day}`} label={nav("agenda")} />}
@@ -104,7 +112,10 @@ export default async function VisitPage({ params }: PageProps<"/agenda/[id]">) {
         {next.toReversed().map((status) => (
           <ActionButton
             key={status}
-            action={visitStatusAction.bind(null, id)}
+            action={(status === "cancelled" || status === "late_cancelled"
+              ? cancelVisitAction
+              : visitStatusAction
+            ).bind(null, id)}
             hidden={{ status }}
             success={t("statusSaved", { status: statuses(status).toLowerCase() })}
             variant={
@@ -119,6 +130,16 @@ export default async function VisitPage({ params }: PageProps<"/agenda/[id]">) {
           </ActionButton>
         ))}
       </PageHeader>
+      {call || offerCall ? (
+        <div className="mb-5">
+          <RebookOffer
+            id={id}
+            question={t("rebookCall.offer")}
+            call={call?.dueOn ?? null}
+            titleId="visit-title"
+          />
+        </div>
+      ) : null}
       {patient?.safetyAlert ? (
         <div className="mb-5">
           <Notice>
