@@ -4,6 +4,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { type ReactNode } from "react";
 import { BackLink } from "@/components/app/back-link";
+import { FlashNotice } from "@/components/app/flash-notice";
 import { AssignLead, ConvertLead, LogContact, MarkLost } from "@/components/app/lead-dialogs";
 import { LeadStageBadge, VisitStatusBadge } from "@/components/app/status";
 import { TaskCheck } from "@/components/app/task-check";
@@ -105,13 +106,7 @@ export default async function LeadPage({ params, searchParams }: PageProps<"/lea
           </Button>
         ) : null}
       </PageHeader>
-      {query.updated === "1" ? (
-        <div className="mb-5">
-          <Notice tone="positive" role="status">
-            {t("updated")}
-          </Notice>
-        </div>
-      ) : null}
+      {query.updated === "1" ? <FlashNotice param="updated">{t("updated")}</FlashNotice> : null}
       {lead.stage === "new" && !lead.firstResponseAt ? (
         <div className="mb-5">
           <Notice tone={waitingMinutes > ctx.clinic.leadSlaMinutes ? "negative" : "warning"}>
