@@ -1009,7 +1009,7 @@
     "details": "Datos",
     "bookedOn": "Reservada el",
     "cancelReason": "Motivo de la cancelación",
-    "cancelReasonLabel": "Motivo (opcional)",
+    "cancelReasonLabel": "Motivo de la cancelación (opcional)",
     "plan": "Plan de tratamiento",
     "openPlan": "Abrir plan",
     "missed": "Faltas anteriores",
