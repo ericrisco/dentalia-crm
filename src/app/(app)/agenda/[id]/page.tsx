@@ -137,16 +137,16 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/ag
             </ActionButton>
           ))}
       </PageHeader>
-      {call || offerCall ? (
-        <div className="mb-5">
-          <RebookOffer
-            id={id}
-            question={t("rebookCall.offer")}
-            call={call?.dueOn ?? null}
-            titleId="visit-title"
-          />
-        </div>
-      ) : null}
+      {/* Always there, so the offer outlives the renders after "Leave a call", which no longer carry the flag. */}
+      <div className="mb-5 empty:hidden">
+        <RebookOffer
+          id={id}
+          question={t("rebookCall.offer")}
+          call={call?.dueOn ?? null}
+          offered={Boolean(call || offerCall)}
+          titleId="visit-title"
+        />
+      </div>
       {patient?.safetyAlert ? (
         <div className="mb-5">
           <Notice>
