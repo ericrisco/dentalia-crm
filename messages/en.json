@@ -1009,7 +1009,7 @@
     "details": "Details",
     "bookedOn": "Booked on",
     "cancelReason": "Reason for cancelling",
-    "cancelReasonLabel": "Reason (optional)",
+    "cancelReasonLabel": "Reason for cancelling (optional)",
     "plan": "Treatment plan",
     "openPlan": "Open plan",
     "missed": "Missed visits before",

@@ -69,6 +69,11 @@ describe("messages", () => {
     expect(keys.filter((key) => !english.get(key) || spanish.get(key) === english.get(key))).toEqual([]);
   });
 
+  it("say what the reason on a visit's page is for", () => {
+    expect(english.get("agenda.cancelReasonLabel")).toBe("Reason for cancelling (optional)");
+    expect(spanish.get("agenda.cancelReasonLabel")).toBe("Motivo de la cancelación (opcional)");
+  });
+
   it("give the list of visits to confirm real Spanish and plural counts", () => {
     const keys = [...english.keys()].filter((key) => key.startsWith("agenda.confirmList."));
     expect(keys.length).toBeGreaterThan(8);
