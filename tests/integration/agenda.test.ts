@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { type Database, t } from "@/server/db";
@@ -21,6 +21,7 @@ import { saveChair } from "@/server/modules/clinic";
 import { createLead, findLead } from "@/server/modules/leads";
 import { createPatient, findPatient } from "@/server/modules/patients";
 import { listLapsed, listRecall, saveRecall } from "@/server/modules/recall";
+import { exportPatient } from "@/server/modules/records";
 import {
   completeTask,
   createTask,
@@ -854,5 +855,93 @@ describe("a call to give a new date after a cancel", () => {
     expect(await constraint(set(appointment.id, "evening"))).toBe("appointments_day_part_ck");
     await set(appointment.id, "morning");
     expect((await row(appointment.id)).preferredDayPart).toBe("morning");
+  });
+});
+
+describe("a reason for a cancel", () => {
+  const visit = async (firstName: string, day: string, time = "09:00") => {
+    const own = (await createPatient(team.receptionist, { firstName, lastName: "Reason" })).id;
+    return { patientId: own, appointment: (await book({ patientId: own, day, time })).appointment };
+  };
+  const row = async (id: string) =>
+    (await db.select().from(t.appointments).where(eq(t.appointments.id, id)))[0]!;
+  const failure = (run: Promise<unknown>) =>
+    run.then(
+      () => null,
+      (e: unknown) => pgError(e),
+    );
+
+  it("is stored with the cancel and goes into the history and the audit", async () => {
+    const { patientId: own, appointment } = await visit("Ill", "2026-05-04");
+    await setAppointmentStatus(team.receptionist, appointment.id, "cancelled", "illness");
+    expect((await row(appointment.id)).cancelReason).toBe("illness");
+    const { items } = await timeline(team.receptionist, { patientId: own });
+    const event = items.find((item) => item.type === "appointment.status_changed");
+    expect(event?.payload).toMatchObject({ to: "cancelled", reason: "illness" });
+    const [audit] = await db
+      .select()
+      .from(t.auditLog)
+      .where(
+        and(eq(t.auditLog.entityId, appointment.id), eq(t.auditLog.action, "appointment.status_changed")),
+      );
+    expect(audit!.changes).toMatchObject({ reason: "illness" });
+
+    const late = await visit("Late", "2026-05-04", "11:00");
+    await setAppointmentStatus(team.hygienist, late.appointment.id, "late_cancelled", "work");
+    expect(await row(late.appointment.id)).toMatchObject({ status: "late_cancelled", cancelReason: "work" });
+  });
+
+  it("is optional: none, or an empty one, stores nothing", async () => {
+    const { patientId: own, appointment } = await visit("NoReason", "2026-05-05");
+    await setAppointmentStatus(team.receptionist, appointment.id, "cancelled");
+    expect((await row(appointment.id)).cancelReason).toBeNull();
+    const { items } = await timeline(team.receptionist, { patientId: own });
+    expect(items.find((item) => item.type === "appointment.status_changed")?.payload).not.toHaveProperty(
+      "reason",
+    );
+    const empty = await visit("EmptyReason", "2026-05-05", "11:00");
+    await setAppointmentStatus(team.receptionist, empty.appointment.id, "late_cancelled", "");
+    expect(await row(empty.appointment.id)).toMatchObject({ status: "late_cancelled", cancelReason: null });
+  });
+
+  it("is refused with any other status, when unknown, and from who may not change the agenda", async () => {
+    const { appointment } = await visit("Refused", "2026-05-06");
+    await refuses(setAppointmentStatus(team.receptionist, appointment.id, "confirmed", "illness"), "invalid");
+    await expect(
+      setAppointmentStatus(team.receptionist, appointment.id, "cancelled", "boredom"),
+    ).rejects.toThrow();
+    const assistant = ctxFor(db, team.clinic, await makeUser(db, team.clinic, ["assistant"]));
+    await refuses(setAppointmentStatus(assistant, appointment.id, "cancelled", "illness"), "forbidden");
+    expect(await row(appointment.id)).toMatchObject({ status: "booked", cancelReason: null });
+  });
+
+  it("does not change the offer of a call to give a new date", async () => {
+    const withReason = await visit("OfferWith", "2026-05-12");
+    expect(
+      await setAppointmentStatus(team.receptionist, withReason.appointment.id, "cancelled", "price"),
+    ).toEqual({
+      offerCall: true,
+    });
+    const without = await visit("OfferWithout", "2026-05-12", "11:00");
+    expect(await setAppointmentStatus(team.receptionist, without.appointment.id, "cancelled")).toEqual({
+      offerCall: true,
+    });
+  });
+
+  it("is refused by the database on a visit that is not cancelled, or outside the list", async () => {
+    const { appointment } = await visit("Database", "2026-05-08");
+    const set = (reason: string) =>
+      db.execute(sql`update appointments set cancel_reason = ${reason} where id = ${appointment.id}`);
+    expect((await failure(set("illness")))?.constraint).toBe("appointments_cancel_reason_ck");
+    await setAppointmentStatus(team.receptionist, appointment.id, "cancelled");
+    expect((await failure(set("boredom")))?.constraint).toBe("appointments_cancel_reason_ck");
+    await expect(set("clinic")).resolves.toBeTruthy();
+  });
+
+  it("goes into the patient's data export", async () => {
+    const { patientId: own, appointment } = await visit("Export", "2026-05-11");
+    await setAppointmentStatus(team.receptionist, appointment.id, "cancelled", "patient_request");
+    const data = await exportPatient(team.manager, own);
+    expect(data.appointments.map((a) => a.cancelReason)).toEqual(["patient_request"]);
   });
 });

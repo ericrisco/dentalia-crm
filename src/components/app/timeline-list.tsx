@@ -121,11 +121,13 @@ function useEventText(format: Formatters) {
       case "appointment.rescheduled":
         return t("visitMoved", { type: label("appointmentType", p.type), when });
       case "appointment.status_changed":
-        return t("visitStatus", {
-          type: label("appointmentType", p.type),
-          when,
-          status: label("appointmentStatus", p.to).toLowerCase(),
-        });
+        return (
+          t("visitStatus", {
+            type: label("appointmentType", p.type),
+            when,
+            status: label("appointmentStatus", p.to).toLowerCase(),
+          }) + reason("cancelReason")
+        );
       case "plan.created":
         return t("planCreated", { ref, title: String(p.title ?? "") });
       case "plan.version_created":
