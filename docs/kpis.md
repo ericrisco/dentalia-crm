@@ -14,6 +14,21 @@ formula, change this page in the same commit.
 - **Cohorts.** Acceptance looks at the quotes _presented_ in the period, whenever they were accepted. Recent periods
   start low and rise as patients decide.
 
+## Needs action
+
+The block at the top of Reports. Its three numbers are of today: they do not follow the period selector or the from/to
+dates. They are not computed in `kpis.ts` but by the services of each list, so the number and the list it opens always
+agree.
+
+| Line                                               | Counts                                                                                                                                                                               | Opens                             | Comes from                                          |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- | --------------------------------------------------- |
+| **Quotes with no answer for more than 7 days**     | Plans in stage presented or negotiation presented more than 7 days (7 × 24 h) ago. Needs `plans:read` and `money:read`                                                               | `/pipeline?board=plans&waiting=1` | `quotesWaitingCount` in `boards.ts`                 |
+| **Leads with no first answer after {minutes} min** | Leads in stage new with no first answer that arrived more than the clinic's lead answer limit ago (minutes, set in settings). The same count as the Today screen. Needs `leads:read` | `/leads?late=1`                   | `waitingLeads` (its `late` count) in `leads.ts`     |
+| **Overdue recalls**                                | Active check-up schedules due before today, in the clinic's time zone, for patients who are not archived. It counts schedules, not patients. Needs `recall:read`                     | `/recall?view=overdue`            | `recallCounts` (its `overdue` count) in `recall.ts` |
+
+A line at zero is shown muted, as a "nothing to do" sentence with no link. A line the user may not read is not shown. An external dentist counts only
+their own plans and patients.
+
 ## Headline figures
 
 | Figure                   | Formula                                                                                                                     |
