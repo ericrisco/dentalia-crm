@@ -52,7 +52,8 @@ export default async function PipelinePage({ searchParams }: PageProps<"/pipelin
     listProfessionals(ctx),
   ]);
   const day = today(ctx.clinic.timezone, ctx.now());
-  const filtered = Boolean(filters.owner || filters.dentist || filters.source || filters.band);
+  const waiting = board === "plans" ? filters.waiting : undefined;
+  const filtered = Boolean(filters.owner || filters.dentist || filters.source || filters.band || waiting);
   const dentists = professionals.filter(
     (user) => user.roles.includes("dentist") || user.roles.includes("external_dentist"),
   );
@@ -174,6 +175,15 @@ export default async function PipelinePage({ searchParams }: PageProps<"/pipelin
             value={filters.band}
             all={c("all")}
             options={VALUE_BANDS.map((value) => ({ value, label: enums(`valueBand.${value}`) }))}
+          />
+        ) : null}
+        {board === "plans" ? (
+          <FilterSelect
+            name="waiting"
+            label={t("waiting")}
+            value={filters.waiting}
+            all={c("all")}
+            options={[{ value: "1", label: t("waitingOver7") }]}
           />
         ) : null}
       </FilterBar>

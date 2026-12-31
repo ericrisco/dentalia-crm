@@ -1,7 +1,7 @@
 import { type MessageFormatElement, parse, TYPE } from "@formatjs/icu-messageformat-parser";
 import { globSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { PLAN_LOST_REASONS } from "@/lib/domain";
+import { DAY_PARTS, PLAN_LOST_REASONS } from "@/lib/domain";
 import en from "@messages/en.json";
 import es from "@messages/es-ES.json";
 
@@ -84,6 +84,30 @@ describe("messages", () => {
     expect(spanish.get("tasks.rebookCallTitle")).toBe("Llamar para dar otra cita");
     expect(placeholders(english.get("agenda.rebookCall.offerNamed")!)).toEqual(["name:argument"]);
     expect(placeholders(english.get("agenda.rebookCall.left")!)).toEqual(["date:argument"]);
+  });
+
+  it("name the parts of the day that suit a new date in both languages, with no evening", () => {
+    const labels = DAY_PARTS.map((part) => `enums.dayPart.${part}`);
+    expect(labels.map((key) => english.get(key))).toEqual(["Morning", "Afternoon", "Any"]);
+    expect(labels.map((key) => spanish.get(key))).toEqual(["Mañana", "Tarde", "Cualquiera"]);
+    expect([...english.keys()].filter((key) => key.startsWith("enums.dayPart."))).toEqual(labels);
+    const keys = ["agenda.rebookCall.dayPart", "agenda.dayPart"];
+    expect(keys.filter((key) => !english.has(key) || spanish.get(key) === english.get(key))).toEqual([]);
+  });
+
+  it("give the Needs action block and the waiting filter real Spanish and plural counts", () => {
+    const lines = ["quotes", "leads", "recalls"].map((line) => `reports.needsAction.${line}`);
+    const keys = [
+      "reports.needsAction.title",
+      ...lines,
+      ...lines.map((key) => `${key}None`),
+      "pipeline.waiting",
+      "pipeline.waitingOver7",
+    ];
+    expect(keys.filter((key) => !english.has(key) || !spanish.has(key))).toEqual([]);
+    expect(keys.filter((key) => spanish.get(key) === english.get(key))).toEqual([]);
+    for (const key of lines) expect(placeholders(english.get(key)!)).toContain("count:plural");
+    expect(placeholders(english.get("reports.needsAction.leads")!)).toContain("minutes:argument");
   });
 
   it("name the Excel CSV format in English in the English text", () => {

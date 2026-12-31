@@ -90,12 +90,22 @@ export async function listTasks(ctx: Ctx, filters: TaskFilters, limit = v.PAGE_S
           title: t.treatmentPlans.title,
           totalCents: t.treatmentPlans.totalCents,
         },
+        preferredDayPart: t.appointments.preferredDayPart,
       })
       .from(t.tasks)
       .leftJoin(t.users, eq(t.users.id, t.tasks.assigneeId))
       .leftJoin(t.patients, eq(t.patients.id, t.tasks.patientId))
       .leftJoin(t.leads, eq(t.leads.id, t.tasks.leadId))
       .leftJoin(t.treatmentPlans, eq(t.treatmentPlans.id, t.tasks.planId))
+      // The part of the day that suits, kept on the visit a call to give a new date was left for.
+      .leftJoin(
+        t.appointments,
+        and(
+          eq(t.appointments.id, t.tasks.appointmentId),
+          eq(t.appointments.clinicId, t.tasks.clinicId),
+          isNull(t.tasks.cadenceTrigger),
+        ),
+      )
       .where(where)
       .orderBy(filters.due === "done" ? desc(t.tasks.completedAt) : asc(t.tasks.dueOn), asc(t.tasks.id))
       .limit(limit)

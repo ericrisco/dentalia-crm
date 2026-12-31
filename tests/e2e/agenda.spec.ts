@@ -201,3 +201,67 @@ test("the offer after a cancel fits a phone with large buttons", async ({ page }
   await page.goto("/tasks?owner=all&due=week");
   await expect(page.getByRole("main").getByRole("listitem").filter({ hasText: surname })).toHaveCount(0);
 });
+
+test("the part of the day that suits goes with the call, by keyboard on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const surname = `DayPart${unique()}`;
+  await page.goto("/patients/new");
+  await page.getByLabel("First name").fill("Aitana");
+  await page.getByLabel("Last names").fill(surname);
+  await page.getByLabel("Phone").fill(`7${Date.now().toString().slice(-8)}`);
+  await page.getByRole("button", { name: "Create record" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Aitana ${surname}` })).toBeVisible();
+  const patientId = page.url().split("/").pop();
+  await page.goto(`/agenda/new?patient=${patientId}`);
+  await page.getByText("Next free slots").waitFor();
+  await page.getByRole("group", { name: "Next free slots" }).getByRole("button").last().click();
+  const day = await page.getByLabel("Date").inputValue();
+  await page.getByRole("button", { name: "Book visit" }).click();
+  await expect(page).toHaveURL(`/agenda?date=${day}`);
+  const visit = await page
+    .getByRole("main")
+    .locator('a[href^="/agenda/"]')
+    .filter({ hasText: surname })
+    .first()
+    .getAttribute("href");
+
+  await page.goto(visit!);
+  const main = page.getByRole("main");
+  const fact = main.locator("dl > div").filter({ has: page.getByText("Part of the day that suits") });
+  await main.getByRole("button", { name: "Cancel", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const leave = main.getByRole("button", { name: "Leave a call" });
+  await expect(leave).toBeFocused();
+  const parts = main.getByRole("group", { name: "Part of the day that suits" });
+  await expect(parts.getByRole("radio")).toHaveCount(3);
+  expect(await parts.locator("label").allInnerTexts()).toEqual(["Morning", "Afternoon", "Any"]);
+  await expect(parts.getByRole("radio", { name: "Any" })).toBeChecked();
+  await expect(fact).toHaveCount(0);
+
+  // Fits the phone: the choices above, the buttons full width, no sideways scroll.
+  const width = (await main.boundingBox())!.width;
+  for (const name of ["Leave a call", "No, thanks"])
+    expect((await main.getByRole("button", { name }).boundingBox())!.width).toBeGreaterThan(width * 0.7);
+  expect((await parts.boundingBox())!.y).toBeLessThan((await leave.boundingBox())!.y);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+
+  // Back from "Leave a call" to the chosen radio, one arrow up to Afternoon, then on to the button.
+  await page.keyboard.press("Shift+Tab");
+  await expect(parts.getByRole("radio", { name: "Any" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(parts.getByRole("radio", { name: "Afternoon" })).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(leave).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(main.getByText(/^Call left in Tasks for /)).toBeVisible();
+  // Shown straight away, with no reload.
+  await expect(fact).toContainText("Afternoon");
+
+  await page.goto("/tasks?owner=all&due=week");
+  const call = page.getByRole("main").getByRole("listitem").filter({ hasText: surname });
+  await expect(call).toHaveCount(1);
+  await expect(call.getByText("Phone · Afternoon", { exact: true })).toBeVisible();
+});
