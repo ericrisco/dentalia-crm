@@ -231,7 +231,17 @@ test("a cancel can say why, and the visit and the history show it", async ({ pag
   await page.goto(visit);
   const reason = main.locator('select[name="reason"]');
   await expect(reason).toHaveCount(1);
-  await expect(main.getByLabel("Reason (optional)")).toHaveValue("");
+  await expect(main.getByLabel("Reason for cancelling (optional)")).toHaveValue("");
+
+  // On a phone the longer label wraps instead of pushing the page sideways.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(main.getByText("Reason for cancelling (optional)", { exact: true })).toBeVisible();
+  await expect(reason).toBeVisible();
+  await expect(main.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
   expect(await reason.locator("option").allInnerTexts()).toEqual([
     "",
     "The patient asked",
