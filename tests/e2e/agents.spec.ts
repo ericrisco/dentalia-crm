@@ -5,6 +5,8 @@ test.use({ storageState: session("ana") });
 
 test("an AI agent proposes a task and a person approves it", async ({ page, request, browser }) => {
   const title = `Call about the crown ${unique()}`;
+  // In Later (more than 7 days ahead) and before every seeded task there, so on its first page.
+  const dueOn = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
   await page.goto("/settings/agents");
   await page.getByRole("button", { name: "Create token" }).click();
   const dialog = page.getByRole("dialog");
@@ -19,7 +21,7 @@ test("an AI agent proposes a task and a person approves it", async ({ page, requ
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "create_task", arguments: { title, due_on: "2030-01-15" } },
+      params: { name: "create_task", arguments: { title, due_on: dueOn } },
     },
   });
   expect((await answer.json()).result.structuredContent.status).toBe("pending_approval");
