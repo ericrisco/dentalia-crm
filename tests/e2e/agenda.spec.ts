@@ -243,8 +243,8 @@ test("a cancel can say why, and the visit and the history show it", async ({ pag
   ]);
   await reason.selectOption({ label: "Illness" });
   await main.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page).toHaveURL(`${visit}?cancelled=1`);
   await expect(main.getByText("Visit cancelled. Leave a call to give a new date?")).toBeVisible();
+  await expect(page).toHaveURL(visit);
   const details = main.locator("dl");
   await expect(details.getByText("Reason for cancelling")).toBeVisible();
   await expect(details.getByText("Illness", { exact: true })).toBeVisible();
@@ -257,7 +257,8 @@ test("a cancel can say why, and the visit and the history show it", async ({ pag
   const other = await book();
   await page.goto(other);
   await main.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page).toHaveURL(`${other}?cancelled=1`);
+  await expect(main.getByText("Visit cancelled. Leave a call to give a new date?")).toBeVisible();
+  await expect(page).toHaveURL(other);
   await expect(main.getByRole("heading", { level: 1, name: new RegExp(surname) })).toBeVisible();
   await expect(main.getByText("Reason for cancelling")).toHaveCount(0);
 });
