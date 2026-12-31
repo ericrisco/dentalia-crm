@@ -57,9 +57,11 @@ export function RebookOffer({
   const questionId = useId();
   const leave = useRef<HTMLButtonElement>(null);
   const done = useRef<HTMLParagraphElement>(null);
+  // `shown` too: the cancel redirect does not remount the offer on the page, so it appears without `left` changing.
   useEffect(() => {
+    if (!shown) return;
     (left ? done : leave).current?.focus();
-  }, [left]);
+  }, [left, shown]);
   useEffect(() => {
     if (onClose || !flagged) return;
     const url = new URL(window.location.href);
