@@ -1,8 +1,9 @@
 # KPI definitions
 
-Every figure on the Reports screen, in the CSV export and in the MCP tool `get_kpis` comes from
-[`src/server/modules/kpis.ts`](../src/server/modules/kpis.ts). This page says what each one means. If you change a
-formula, change this page in the same commit.
+The figures on the Reports screen, in the CSV export and in the MCP tool `get_kpis` come from
+[`src/server/modules/kpis.ts`](../src/server/modules/kpis.ts), except the three numbers of
+[Needs action](#needs-action), which come from the services of each list. This page says what each one means. If you
+change a formula, change this page in the same commit.
 
 ## Rules for all of them
 

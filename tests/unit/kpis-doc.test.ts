@@ -14,4 +14,11 @@ describe("docs/kpis.md", () => {
     for (const source of ["quotesWaitingCount", "waitingLeads", "recallCounts"])
       expect(section).toContain(source);
   });
+
+  it("does not claim in its introduction that every figure comes from kpis.ts", () => {
+    const intro = doc.split(/^## /m)[0] ?? "";
+    expect(intro).not.toMatch(/^Every figure/m);
+    expect(intro).toContain("kpis.ts");
+    expect(intro).toContain("[Needs action](#needs-action)");
+  });
 });
