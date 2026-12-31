@@ -4,6 +4,7 @@ import {
   APPOINTMENT_STATUSES,
   APPOINTMENT_TYPES,
   type AppointmentStatus,
+  CANCEL_REASONS,
   DAY_PARTS,
   FIRST_VISIT_TYPES,
 } from "@/lib/domain";
@@ -348,9 +349,15 @@ const NEXT_STATUS: Record<AppointmentStatus, readonly AppointmentStatus[]> = {
 };
 export const nextStatuses = (status: AppointmentStatus) => NEXT_STATUS[status];
 
-export async function setAppointmentStatus(ctx: Ctx, id: string, status: unknown) {
+/** `reason` says why a visit was cancelled; it may come only with a cancel, and empty means none. */
+export async function setAppointmentStatus(ctx: Ctx, id: string, status: unknown, reason?: unknown) {
   authorize(ctx, "agenda:write");
   const next = z.enum(APPOINTMENT_STATUSES).parse(status);
+  const cancelReason = z
+    .enum(CANCEL_REASONS)
+    .optional()
+    .parse(reason === "" || reason === null ? undefined : reason);
+  if (cancelReason && !CANCELLED.includes(next)) throw new AppError("invalid", {}, "reason");
   return refusingOverlaps(() =>
     write(ctx, async (w) => {
       const appointment = await lockAppointment(w, id);
@@ -358,8 +365,15 @@ export async function setAppointmentStatus(ctx: Ctx, id: string, status: unknown
       const day = dayOf(appointment.startsAt, w.clinic.timezone);
       if ((next === "attended" || next === "no_show") && day > today(w.clinic.timezone, w.now()))
         throw new AppError("not_started_yet");
-      await w.db.update(t.appointments).set({ status: next }).where(eq(t.appointments.id, id));
-      record(w, appointment, "appointment.status_changed", { from: appointment.status, to: next });
+      await w.db
+        .update(t.appointments)
+        .set({ status: next, cancelReason: cancelReason ?? null })
+        .where(eq(t.appointments.id, id));
+      record(w, appointment, "appointment.status_changed", {
+        from: appointment.status,
+        to: next,
+        ...(cancelReason ? { reason: cancelReason } : {}),
+      });
       if (next === "attended") await onAttended(w, appointment, day);
       if (next === "no_show") await onNoShow(w, appointment);
       if (next === "cancelled" || next === "late_cancelled" || next === "no_show")

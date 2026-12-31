@@ -323,6 +323,14 @@
       "late_cancelled": "Cancelled late",
       "no_show": "Did not come"
     },
+    "cancelReason": {
+      "patient_request": "The patient asked",
+      "clinic": "The clinic",
+      "illness": "Illness",
+      "work": "Work",
+      "price": "Price",
+      "other": "Other"
+    },
     "dayPart": {
       "morning": "Morning",
       "afternoon": "Afternoon",
@@ -1000,6 +1008,8 @@
     "bookAction": "Book visit",
     "details": "Details",
     "bookedOn": "Booked on",
+    "cancelReason": "Reason for cancelling",
+    "cancelReasonLabel": "Reason (optional)",
     "plan": "Treatment plan",
     "openPlan": "Open plan",
     "missed": "Missed visits before",
@@ -1032,7 +1042,9 @@
       "confirmed": "Visit confirmed",
       "cancelled": "Visit cancelled",
       "confirmLabel": "Confirm the visit of {name}",
-      "cancelLabel": "Cancel the visit of {name}"
+      "cancelLabel": "Cancel the visit of {name}",
+      "reasonLabel": "Reason for cancelling the visit of {name} (optional)",
+      "reasonEmpty": "Reason (optional)"
     },
     "rebookCall": {
       "offer": "Visit cancelled. Leave a call to give a new date?",

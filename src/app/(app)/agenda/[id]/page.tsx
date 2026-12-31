@@ -5,12 +5,14 @@ import { getTranslations } from "next-intl/server";
 import { type ReactNode } from "react";
 import { BackLink } from "@/components/app/back-link";
 import { BookingForm } from "@/components/app/booking-form";
+import { CancelVisit } from "@/components/app/cancel-visit";
 import { visitName } from "@/components/app/chair-day";
 import { RebookOffer } from "@/components/app/rebook-offer";
 import { VisitStatusBadge } from "@/components/app/status";
 import { ActionButton } from "@/components/ui/form";
 import { Facts, Notice, PageHeader, Panel } from "@/components/ui/layout";
 import { formatters } from "@/i18n/format";
+import { type AppointmentStatus } from "@/lib/domain";
 import { dayOf, timeOf, today } from "@/lib/time";
 import { orNotFound } from "@/server/action";
 import { requirePage } from "@/server/auth/current";
@@ -18,6 +20,9 @@ import { can } from "@/server/context";
 import { getAppointment, nextStatuses, rebookCall, rebookCallOffer } from "@/server/modules/agenda";
 import { bookingOptions } from "@/server/modules/booking-options";
 import { cancelVisitAction, visitStatusAction } from "../actions";
+
+const isCancel = (status: AppointmentStatus): status is "cancelled" | "late_cancelled" =>
+  status === "cancelled" || status === "late_cancelled";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("agenda"))("visit") };
@@ -29,12 +34,13 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/ag
   const item = await orNotFound(getAppointment(ctx, id));
   const { appointment, patient, lead, professional, chair, procedure } = item;
   const { timezone } = ctx.clinic;
-  const [t, nav, c, types, statuses, dayParts, format] = await Promise.all([
+  const [t, nav, c, types, statuses, reasons, dayParts, format] = await Promise.all([
     getTranslations("agenda"),
     getTranslations("nav"),
     getTranslations("common"),
     getTranslations("enums.appointmentType"),
     getTranslations("enums.appointmentStatus"),
+    getTranslations("enums.cancelReason"),
     getTranslations("enums.dayPart"),
     formatters(ctx),
   ]);
@@ -48,6 +54,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/ag
         (status) => past || (status !== "attended" && status !== "no_show"),
       )
     : [];
+  const cancels = next.filter(isCancel);
   const movable = canWrite && (appointment.status === "booked" || appointment.status === "confirmed");
   const who = appointment.patientId
     ? { href: `/patients/${appointment.patientId}`, allowed: can(ctx, "patients:read") }
@@ -100,6 +107,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/ag
       </Link>,
     ]);
   if (patient && patient.noShowCount > 0) facts.push([t("missed"), patient.noShowCount]);
+  if (appointment.cancelReason) facts.push([t("cancelReason"), reasons(appointment.cancelReason)]);
   if (appointment.preferredDayPart) facts.push([t("dayPart"), dayParts(appointment.preferredDayPart)]);
   if (appointment.note) facts.push([c("note"), appointment.note]);
   return (
@@ -111,26 +119,23 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/ag
         subtitle={`${types(appointment.type)} · ${format.day(day, "long")}, ${format.time(appointment.startsAt)}`}
         back={<BackLink href={`/agenda?date=${day}`} label={nav("agenda")} />}
       >
-        {next.toReversed().map((status) => (
-          <ActionButton
-            key={status}
-            action={(status === "cancelled" || status === "late_cancelled"
-              ? cancelVisitAction
-              : visitStatusAction
-            ).bind(null, id)}
-            hidden={{ status }}
-            success={t("statusSaved", { status: statuses(status).toLowerCase() })}
-            variant={
-              status === (past ? "attended" : "confirmed")
-                ? "primary"
-                : status === "cancelled" || status === "late_cancelled"
-                  ? "ghost"
-                  : "secondary"
-            }
-          >
-            {t(`actions.${status}`)}
-          </ActionButton>
-        ))}
+        {cancels.length > 0 ? (
+          <CancelVisit statuses={cancels.toReversed()} action={cancelVisitAction.bind(null, id)} />
+        ) : null}
+        {next
+          .filter((status) => !isCancel(status))
+          .toReversed()
+          .map((status) => (
+            <ActionButton
+              key={status}
+              action={visitStatusAction.bind(null, id)}
+              hidden={{ status }}
+              success={t("statusSaved", { status: statuses(status).toLowerCase() })}
+              variant={status === (past ? "attended" : "confirmed") ? "primary" : "secondary"}
+            >
+              {t(`actions.${status}`)}
+            </ActionButton>
+          ))}
       </PageHeader>
       {call || offerCall ? (
         <div className="mb-5">

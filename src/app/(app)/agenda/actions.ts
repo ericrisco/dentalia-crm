@@ -19,7 +19,7 @@ export async function rescheduleAction(id: string, _state: FormState, data: Form
 }
 
 export const visitStatusAction = async (id: string, _state: FormState, data: FormData) =>
-  act((ctx) => agenda.setAppointmentStatus(ctx, id, data.get("status")));
+  act((ctx) => agenda.setAppointmentStatus(ctx, id, data.get("status"), data.get("reason") ?? undefined));
 
 /** A cancel from the visit page reloads it with the offer to leave a call, shown only right after the cancel. */
 export async function cancelVisitAction(id: string, state: FormState, data: FormData): Promise<FormState> {

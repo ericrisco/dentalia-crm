@@ -1,0 +1,2 @@
+ALTER TABLE "appointments" ADD COLUMN "cancel_reason" text;--> statement-breakpoint
+ALTER TABLE "appointments" ADD CONSTRAINT "appointments_cancel_reason_ck" CHECK ("appointments"."cancel_reason" is null or ("appointments"."status" in ('cancelled', 'late_cancelled') and "appointments"."cancel_reason" in ('patient_request', 'clinic', 'illness', 'work', 'price', 'other')));
