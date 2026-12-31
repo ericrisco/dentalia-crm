@@ -1,0 +1,2 @@
+ALTER TABLE "appointments" ADD COLUMN "preferred_day_part" text;--> statement-breakpoint
+ALTER TABLE "appointments" ADD CONSTRAINT "appointments_day_part_ck" CHECK ("appointments"."preferred_day_part" is null or ("appointments"."preferred_day_part" in ('morning', 'afternoon', 'any') and "appointments"."status" in ('cancelled', 'late_cancelled')));

@@ -28,8 +28,8 @@ export async function cancelVisitAction(id: string, state: FormState, data: Form
   return result;
 }
 
-export const rebookCallAction = async (id: string) =>
-  act(async (ctx) => ({ dueOn: (await agenda.leaveRebookCall(ctx, id)).task.dueOn }));
+export const rebookCallAction = async (id: string, dayPart: string) =>
+  act(async (ctx) => ({ dueOn: (await agenda.leaveRebookCall(ctx, id, dayPart)).task.dueOn }));
 
 /** Next free slots for the booking form. */
 export async function slotsAction(input: {

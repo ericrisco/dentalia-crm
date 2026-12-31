@@ -1,5 +1,5 @@
 {
-  "id": "0dddf31d-3195-42a3-852f-c0d50f16b8ca",
+  "id": "328b2934-3c99-44ef-ba1d-230783100f29",
   "prevId": "e3f0fb5a-d866-44e6-8bee-81085152fe36",
   "version": "7",
   "dialect": "postgresql",
@@ -631,8 +631,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cancel_reason": {
-          "name": "cancel_reason",
+        "preferred_day_part": {
+          "name": "preferred_day_part",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -828,9 +828,9 @@
           "name": "appointments_range_ck",
           "value": "\"appointments\".\"ends_at\" > \"appointments\".\"starts_at\""
         },
-        "appointments_cancel_reason_ck": {
-          "name": "appointments_cancel_reason_ck",
-          "value": "\"appointments\".\"cancel_reason\" is null or (\"appointments\".\"status\" in ('cancelled', 'late_cancelled') and \"appointments\".\"cancel_reason\" in ('patient_request', 'clinic', 'illness', 'work', 'price', 'other'))"
+        "appointments_day_part_ck": {
+          "name": "appointments_day_part_ck",
+          "value": "\"appointments\".\"preferred_day_part\" is null or (\"appointments\".\"preferred_day_part\" in ('morning', 'afternoon', 'any') and \"appointments\".\"status\" in ('cancelled', 'late_cancelled'))"
         }
       },
       "isRLSEnabled": false

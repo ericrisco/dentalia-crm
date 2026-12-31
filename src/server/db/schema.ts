@@ -754,6 +754,8 @@ export const appointments = pgTable(
     note: text("note"),
     /** Why it was cancelled, when reception said so. Only on a cancelled visit. */
     cancelReason: text("cancel_reason", { enum: d.CANCEL_REASONS }),
+    /** Part of the day that suits a person whose visit was cancelled, chosen when the call to rebook is left. */
+    preferredDayPart: text("preferred_day_part", { enum: d.DAY_PARTS }),
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -773,6 +775,10 @@ export const appointments = pgTable(
     check(
       "appointments_cancel_reason_ck",
       sql`${t.cancelReason} is null or (${t.status} in ('cancelled', 'late_cancelled') and ${t.cancelReason} in (${sql.raw(d.CANCEL_REASONS.map((r) => `'${r}'`).join(", "))}))`,
+    ),
+    check(
+      "appointments_day_part_ck",
+      sql`${t.preferredDayPart} is null or (${t.preferredDayPart} in ('morning', 'afternoon', 'any') and ${t.status} in ('cancelled', 'late_cancelled'))`,
     ),
   ],
 );

@@ -163,6 +163,10 @@ export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 export const CANCEL_REASONS = ["patient_request", "clinic", "illness", "work", "price", "other"] as const;
 export type CancelReason = (typeof CANCEL_REASONS)[number];
 
+/** When a person whose visit was cancelled would rather come back. Kept on the cancelled visit. */
+export const DAY_PARTS = ["morning", "afternoon", "any"] as const;
+export type DayPart = (typeof DAY_PARTS)[number];
+
 export const TASK_STATUSES = ["open", "done", "cancelled"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 

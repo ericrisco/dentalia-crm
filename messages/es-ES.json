@@ -331,6 +331,11 @@
       "price": "Precio",
       "other": "Otro"
     },
+    "dayPart": {
+      "morning": "Mañana",
+      "afternoon": "Tarde",
+      "any": "Cualquiera"
+    },
     "recallType": {
       "hygiene": "Higiene",
       "perio_maintenance": "Mantenimiento periodontal",
@@ -954,6 +959,8 @@
     "emptyBody": "Las tarjetas aparecen cuando un odontólogo inicia un plan o llega un contacto.",
     "noMatch": "Ninguna tarjeta coincide con estos filtros",
     "noMatchBody": "Quita algún filtro para ver más.",
+    "waiting": "Esperando respuesta",
+    "waitingOver7": "Más de 7 días",
     "leadHint": {
       "new": "Aún sin respuesta",
       "contacted": "Con respuesta, sin cita",
@@ -1006,6 +1013,7 @@
     "plan": "Plan de tratamiento",
     "openPlan": "Abrir plan",
     "missed": "Faltas anteriores",
+    "dayPart": "Parte del día que le va bien",
     "move": "Cambiar la cita",
     "moveHint": "Vuelve a «reservada» hasta que el paciente confirme.",
     "moveAction": "Cambiar cita",
@@ -1044,7 +1052,8 @@
       "leave": "Dejar una llamada",
       "dismiss": "No, gracias",
       "left": "Llamada dejada en Tareas para el {date}",
-      "leftLink": "Abrir Tareas"
+      "leftLink": "Abrir Tareas",
+      "dayPart": "Parte del día que le va bien"
     }
   },
   "recall": {
@@ -1071,6 +1080,15 @@
     "lapsedNoneBody": "Los pacientes aparecen aquí un año después de su última visita si no tienen cita."
   },
   "reports": {
+    "needsAction": {
+      "title": "Requiere acción",
+      "quotes": "{count, plural, one {presupuesto sin respuesta desde hace más de 7 días} other {presupuestos sin respuesta desde hace más de 7 días}}",
+      "quotesNone": "Ningún presupuesto espera más de 7 días, nada que hacer",
+      "leads": "{count, plural, one {contacto sin primera respuesta tras {minutes} min} other {contactos sin primera respuesta tras {minutes} min}}",
+      "leadsNone": "Ningún contacto espera más de {minutes} min, nada que hacer",
+      "recalls": "{count, plural, one {revisión atrasada} other {revisiones atrasadas}}",
+      "recallsNone": "Ninguna revisión atrasada, nada que hacer"
+    },
     "subtitle": "Del {from} al {to}. {money} en presupuestos pendientes de respuesta hoy.",
     "export": "Exportar CSV",
     "period": "Periodo",

@@ -218,6 +218,9 @@ test("a cancel on the list offers a call, and focus moves on after it", async ({
   await expect(leave).toBeFocused();
   // The question sits above the list, not inside it.
   await expect(rows(page).getByRole("button", { name: "Leave a call" })).toHaveCount(0);
+  const parts = main.getByRole("group", { name: "Part of the day that suits" });
+  expect(await parts.locator("label").allInnerTexts()).toEqual(["Morning", "Afternoon", "Any"]);
+  await expect(parts.getByRole("radio", { name: "Any" })).toBeChecked();
 
   await page.keyboard.press("Enter");
   await expect(page.getByText(/^Call left in Tasks for /)).toBeVisible();
@@ -235,6 +238,7 @@ test("a cancel on the list offers a call, and focus moves on after it", async ({
   const call = page.getByRole("main").getByRole("listitem").filter({ hasText: name });
   await expect(call).toHaveCount(1);
   await expect(call).toContainText("Llamar para dar otra cita");
+  await expect(call.getByText("Phone · Any", { exact: true })).toBeVisible();
 });
 
 test("a cancel on the list does not offer a call to someone booked again", async ({ page }) => {

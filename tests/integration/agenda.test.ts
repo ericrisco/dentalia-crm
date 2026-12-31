@@ -1,6 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { type Database, t } from "@/server/db";
+import { pgError } from "@/server/errors";
 import {
   type AppointmentInput,
   bookAppointment,
@@ -15,7 +17,6 @@ import {
   visitsToConfirm,
   withVisitHolders,
 } from "@/server/modules/agenda";
-import { pgError } from "@/server/errors";
 import { saveChair } from "@/server/modules/clinic";
 import { createLead, findLead } from "@/server/modules/leads";
 import { createPatient, findPatient } from "@/server/modules/patients";
@@ -757,6 +758,104 @@ describe("a call to give a new date after a cancel", () => {
     await book({ ...visit, day: "2026-04-23", time: "09:00" });
     expect(await status(leadCall.id)).toEqual(["cancelled"]);
   });
+
+  it("keeps the part of the day that suits on the cancelled visit and in the audit", async () => {
+    const own = await newPatient("Afternoon");
+    const { appointment } = await cancelled({ patientId: own, day: "2026-05-04", time: "09:00" });
+    const { task } = await leaveRebookCall(team.receptionist, appointment.id, "afternoon");
+    expect((await row(appointment.id)).preferredDayPart).toBe("afternoon");
+    const [audit] = await db.select().from(t.auditLog).where(eq(t.auditLog.entityId, task.id));
+    expect(audit).toMatchObject({ action: "task.created", changes: { dayPart: "afternoon" } });
+
+    // Saying nothing means any part of the day.
+    const other = await newPatient("Whenever");
+    const { appointment: visit } = await cancelled(
+      { patientId: other, day: "2026-05-04", time: "11:00" },
+      "late_cancelled",
+    );
+    await leaveRebookCall(team.receptionist, visit.id);
+    expect((await row(visit.id)).preferredDayPart).toBe("any");
+  });
+
+  it("keeps the first choice when the call is left again", async () => {
+    const own = await newPatient("Morning");
+    const { appointment } = await cancelled({ patientId: own, day: "2026-05-05", time: "09:00" });
+    const first = await leaveRebookCall(team.receptionist, appointment.id, "morning");
+    const before = await row(appointment.id);
+    const second = await leaveRebookCall(team.coordinator, appointment.id, "afternoon");
+    expect(second.created).toBe(false);
+    expect(await row(appointment.id)).toEqual(before);
+    expect(before.preferredDayPart).toBe("morning");
+    expect(await callsFor(appointment.id)).toEqual([first.task]);
+  });
+
+  it("refuses a part of the day it does not offer, and who may not cancel visits", async () => {
+    const own = await newPatient("Evening");
+    const { appointment } = await cancelled({ patientId: own, day: "2026-05-06", time: "09:00" });
+    await expect(leaveRebookCall(team.receptionist, appointment.id, "evening")).rejects.toBeInstanceOf(
+      z.ZodError,
+    );
+    const assistant = ctxFor(db, team.clinic, await makeUser(db, team.clinic, ["assistant"]));
+    await refuses(leaveRebookCall(assistant, appointment.id, "morning"), "forbidden");
+    expect((await row(appointment.id)).preferredDayPart).toBeNull();
+    expect(await callsFor(appointment.id)).toEqual([]);
+  });
+
+  it("shows the part of the day in Tasks only for calls that have one", async () => {
+    const own = await makeTeam(db);
+    const reception = own.receptionist;
+    const visit = async (firstName: string, time: string) => {
+      const patient = (await createPatient(reception, { firstName, lastName: "Tasks" })).id;
+      const { appointment } = await bookAppointment(reception, {
+        patientId: patient,
+        chairId: own.chair.id,
+        professionalId: own.dentist.actor.userId!,
+        type: "treatment",
+        day: "2026-05-11",
+        time,
+        durationMinutes: 30,
+      });
+      await setAppointmentStatus(reception, appointment.id, "cancelled");
+      return { patient, appointment };
+    };
+    const chosen = await visit("Chosen", "09:00");
+    const call = (await leaveRebookCall(reception, chosen.appointment.id, "morning")).task;
+    // A call left before the part of the day was asked for.
+    const older = await visit("Older", "10:00");
+    const olderCall = (await leaveRebookCall(reception, older.appointment.id)).task;
+    await db
+      .update(t.appointments)
+      .set({ preferredDayPart: null })
+      .where(eq(t.appointments.id, older.appointment.id));
+    const manual = await createTask(reception, {
+      title: "Send the invoice",
+      dueOn: "2026-01-15",
+      patientId: chosen.patient,
+    });
+
+    const { rows } = await listTasks(reception, { owner: "all", due: "week", page: 1 });
+    const dayPart = (id: string) => rows.find((row) => row.task.id === id)?.preferredDayPart;
+    expect([dayPart(call.id), dayPart(olderCall.id), dayPart(manual.id)]).toEqual(["morning", null, null]);
+    expect(rows).toHaveLength(3);
+  });
+
+  it("is refused by the database on a visit that is not cancelled, or with an unknown value", async () => {
+    const constraint = async (run: Promise<unknown>) =>
+      pgError(
+        await run.then(
+          () => null,
+          (e: unknown) => e,
+        ),
+      )?.constraint;
+    const { appointment: live } = await book({ day: "2026-05-07", time: "09:00" });
+    const set = (id: string, value: string) =>
+      db.execute(sql`update appointments set preferred_day_part = ${value} where id = ${id}`);
+    expect(await constraint(set(live.id, "morning"))).toBe("appointments_day_part_ck");
+    const { appointment } = await cancelled({ day: "2026-05-07", time: "11:00" });
+    expect(await constraint(set(appointment.id, "evening"))).toBe("appointments_day_part_ck");
+    await set(appointment.id, "morning");
+    expect((await row(appointment.id)).preferredDayPart).toBe("morning");
+  });
 });
 
 describe("a reason for a cancel", () => {
@@ -817,13 +916,13 @@ describe("a reason for a cancel", () => {
   });
 
   it("does not change the offer of a call to give a new date", async () => {
-    const withReason = await visit("OfferWith", "2026-05-07");
+    const withReason = await visit("OfferWith", "2026-05-12");
     expect(
       await setAppointmentStatus(team.receptionist, withReason.appointment.id, "cancelled", "price"),
     ).toEqual({
       offerCall: true,
     });
-    const without = await visit("OfferWithout", "2026-05-07", "11:00");
+    const without = await visit("OfferWithout", "2026-05-12", "11:00");
     expect(await setAppointmentStatus(team.receptionist, without.appointment.id, "cancelled")).toEqual({
       offerCall: true,
     });
